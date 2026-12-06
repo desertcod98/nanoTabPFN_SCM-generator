@@ -4,7 +4,8 @@ from utils import normalize
 
 
 class NanoTabPFN(nn.Module):
-
+    def __init__(self, embedding_size):
+        self.embedding_size = embedding_size
 
     def forward(self, X_train: torch.Tensor, Y_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
         pass
