@@ -36,5 +36,5 @@ class TargetEncoder(nn.Module):
     def forward(self, Y_train: torch.Tensor, Y_test_size: torch.Size) -> torch.Tensor:
         Y_train_mean = Y_train.float().mean(dim=1, keepdim=True)
 
-        padding = Y_train_mean.expand(Y_test_size)
+        padding = Y_train_mean.expand(-1, Y_test_size)
         return self.linear(torch.cat([Y_train, padding], dim=1).unsqueeze(-1))
