@@ -1,8 +1,13 @@
 import torch
+from torch import nn
 from utils import normalize
 
 
-class NanoTabPFN:
+class NanoTabPFN(nn.Module):
+
+
+    def forward(self, X_train: torch.Tensor, Y_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
+        pass
     
     def feature_encode(X_train: torch.Tensor, X_test: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return (
