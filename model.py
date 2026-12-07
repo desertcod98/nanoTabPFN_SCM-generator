@@ -4,11 +4,11 @@ from utils import normalize
 
 
 class NanoTabPFN(nn.Module):
-    def __init__(self, embedding_size):
+    def __init__(self, d_model):
         super().__init__()
-        self.embedding_size = embedding_size
-        self.feature_encoder = FeatureEncoder(embedding_size)
-        self.target_encoder = TargetEncoder(embedding_size)
+        self.d_model = d_model
+        self.feature_encoder = FeatureEncoder(d_model)
+        self.target_encoder = TargetEncoder(d_model)
 
     def forward(self, X_train: torch.Tensor, Y_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
        X_embeddings = self.feature_encoder(X_train, X_test) 
@@ -16,9 +16,9 @@ class NanoTabPFN(nn.Module):
 
 
 class FeatureEncoder(nn.Module):
-    def __init__(self, embedding_size):
+    def __init__(self, d_model):
         super().__init__()
-        self.linear = nn.Linear(1, embedding_size)
+        self.linear = nn.Linear(1, d_model)
 
     def forward(self, X_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
         X_train_mean = X_train.mean(dim=1, keepdim=True)
@@ -26,16 +26,16 @@ class FeatureEncoder(nn.Module):
         X_train_normalized = (X_train - X_train_mean) / (X_train_std + 1e-8)
         X_test_normalized = (X_test - X_train_mean) / (X_train_std + 1e-8)
         # X_normalized has shape (batch_size, n_datapoints, n_columns), 
-        # linear weight matrix has shape (embedding_size, 1)
-        # output needs (batch_size, n_datapoints, n_columns, embedding_size)
+        # linear weight matrix has shape (d_model, 1)
+        # output needs (batch_size, n_datapoints, n_columns, d_model)
 
         # TODO maybe clip big outliers after normalization 
         return self.linear(torch.cat([X_train_normalized, X_test_normalized], dim=1).unsqueeze(-1))
 
 class TargetEncoder(nn.Module):
-    def __init__(self, embedding_size):
+    def __init__(self, d_model):
         super().__init__()
-        self.linear = nn.Linear(1, embedding_size)
+        self.linear = nn.Linear(1, d_model)
 
     def forward(self, Y_train: torch.Tensor, Y_test_size: torch.Size) -> torch.Tensor:
         Y_train_mean = Y_train.float().mean(dim=1, keepdim=True)
