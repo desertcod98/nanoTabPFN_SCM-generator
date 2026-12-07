@@ -7,9 +7,13 @@ class NanoTabPFN(nn.Module):
     def __init__(self, embedding_size):
         super().__init__()
         self.embedding_size = embedding_size
+        self.feature_encoder = FeatureEncoder(embedding_size)
+        self.target_encoder = TargetEncoder(embedding_size)
 
     def forward(self, X_train: torch.Tensor, Y_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
-        pass 
+       X_embeddings = self.feature_encoder(X_train, X_test) 
+       Y_embeddings = self.target_encoder(Y_train, X_test.shape[1])
+
 
 class FeatureEncoder(nn.Module):
     def __init__(self, embedding_size):
