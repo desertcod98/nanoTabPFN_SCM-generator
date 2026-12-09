@@ -11,8 +11,11 @@ class NanoTabPFN(nn.Module):
         self.target_encoder = TargetEncoder(d_model)
 
     def forward(self, X_train: torch.Tensor, Y_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
-       X_embeddings = self.feature_encoder(X_train, X_test) 
-       Y_embeddings = self.target_encoder(Y_train, X_test.shape[1])
+        X_embeddings = self.feature_encoder(X_train, X_test) 
+        Y_embeddings = self.target_encoder(Y_train, X_test.shape[1])
+        Y_embeddings_unsqueezed = torch.unsqueeze(Y_embeddings, 2)
+        embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
+
 
 
 class FeatureEncoder(nn.Module):
