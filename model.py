@@ -15,9 +15,23 @@ class NanoTabPFN(nn.Module):
         Y_embeddings = self.target_encoder(Y_train, X_test.shape[1])
         Y_embeddings_unsqueezed = torch.unsqueeze(Y_embeddings, 2)
         embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
+class FeatureAttention(nn.Module):
+    def __init__(self, d_model, d_k):
+        super().__init__()
+        if d_model % d_k != 0:
+            raise ValueError(f"d_model ({d_model}) must be divisible by d_k ({d_k})")
+        self.n_heads = d_model//d_k
+
+        self.wq = nn.Linear(d_model, d_model, bias=False)
+        self.wk = nn.Linear(d_model, d_model, bias=False)
+        self.wv = nn.Linear(d_model, d_model, bias=False)
 
 
-
+    def forward(self, x):
+        # x has dimension (B, R, C, d_model)
+        q = x @ self.wq
+        k = x @ self.wk
+        
 class FeatureEncoder(nn.Module):
     def __init__(self, d_model):
         super().__init__()
