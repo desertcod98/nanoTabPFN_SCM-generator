@@ -3,7 +3,7 @@ from torch import nn
 
 
 class NanoTabPFN(nn.Module):
-    def __init__(self, d_model, d_k, mlp_width, mlp_depth, num_blocks):
+    def __init__(self, d_model, d_k, mlp_width, mlp_depth, num_blocks, num_classes):
         super().__init__()
         self.d_model = d_model
         self.d_k = d_k
@@ -13,16 +13,17 @@ class NanoTabPFN(nn.Module):
             NanoTabPFNBlock(d_model, d_k, mlp_width, mlp_depth)
             for _ in range(num_blocks)
         ])
+        self.decoder = MLP(d_model, mlp_width, 2, mlp_output_width=num_classes)
 
     def forward(self, X_train: torch.Tensor, Y_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
         single_eval_pos = X_train.shape[1]
         X_embeddings = self.feature_encoder(X_train, X_test) 
-        Y_embeddings = self.target_encoder(Y_train, single_eval_pos)
+        Y_embeddings = self.target_encoder(Y_train, X_test.shape[1])
         Y_embeddings_unsqueezed = torch.unsqueeze(Y_embeddings, 2)
         embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
         for block in self.blocks:
             embeddings = block(embeddings, single_eval_pos)
-        return embeddings
+        return self.decoder(embeddings[:, single_eval_pos:, -1, :])
 
 class NanoTabPFNBlock(nn.Module):
     def __init__(self, d_model, d_k, mlp_width, mlp_depth):
@@ -61,10 +62,10 @@ class LayerNorm(nn.Module):
         return x_cap * self.weight + self.bias
         
 class MLP(nn.Module):
-    def __init__(self, d_model, mlp_width, mlp_depth):
+    def __init__(self, d_model, mlp_width, mlp_depth, mlp_output_width = None):
         super().__init__()
         first_layer = nn.Linear(d_model, mlp_width)
-        output_layer = nn.Linear(mlp_width, d_model)
+        output_layer = nn.Linear(mlp_width, mlp_output_width or d_model)
 
         hidden_layers = []
         for i in range(mlp_depth - 2):
