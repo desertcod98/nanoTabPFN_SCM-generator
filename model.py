@@ -16,6 +16,22 @@ class NanoTabPFN(nn.Module):
         Y_embeddings_unsqueezed = torch.unsqueeze(Y_embeddings, 2)
         embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
 
+
+class LayerNorm(nn.Module):
+    def __init__(self, d_model, eps):
+        super().__init__()        
+        self.weight = nn.Parameter(torch.ones((d_model)))
+        self.bias = nn.Parameter(torch.zeros((d_model)))
+        self.eps = eps
+
+    def forward(self, x):
+        means = torch.mean(x, dim=-1, keepdim=True)
+        standard_deviations = torch.std(x, dim=-1, keepdim=True, unbiased=False)
+
+        x_cap = (x - means) / (standard_deviations + self.eps)
+
+        return x_cap * self.weight + self.bias
+        
 class MLP(nn.Module):
     def __init__(self, d_model, mlp_width, mlp_deapth):
         super().__init__()
