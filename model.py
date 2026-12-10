@@ -20,18 +20,50 @@ class FeatureAttention(nn.Module):
         super().__init__()
         if d_model % d_k != 0:
             raise ValueError(f"d_model ({d_model}) must be divisible by d_k ({d_k})")
+        self.d_k = d_k
         self.n_heads = d_model//d_k
+        self.d_model = d_model
 
         self.wq = nn.Linear(d_model, d_model, bias=False)
         self.wk = nn.Linear(d_model, d_model, bias=False)
         self.wv = nn.Linear(d_model, d_model, bias=False)
-
+        self.w0 = nn.Linear(d_model, d_model, bias=False)
 
     def forward(self, x):
         # x has dimension (B, R, C, d_model)
-        q = x @ self.wq
-        k = x @ self.wk
+        q = self.wq(x)
+        k = self.wk(x)
+        v = self.wv(x)
+
+        B = x.shape[0]
+        R = x.shape[1]
+        C = x.shape[2]
+
+        # split in different heads
+        q = q.view(B, R, C, self.n_heads, self.d_k)
+        q = q.transpose(2, 3)
+
+        k = k.view(B, R, C, self.n_heads, self.d_k)
+        k = k.transpose(2, 3)
+
+        # q has dim (B, R, h, C, d_k)
+        # k.transpose(-2, -1) has dim (B, R, h, d_k, C)
+        # scores has dim (B, R, h, C, C)
+        scores = torch.softmax(q @ k.transpose(-2, -1) / self.d_k ** 0.5, dim=-1)
+
         
+        v = v.view(B, R, C, self.n_heads, self.d_k)
+        v = v.transpose(2, 3)
+        # v has dim (B, R, h, C, d_k)
+
+        updates = scores @ v
+        # updates has dim (B, R, h, C, d_k)
+        updates = updates.transpose(2, 3)
+
+        # for view after transpose we need continuous as indexes do not match order in memory
+        updates = updates.contiguous().view(B, R, C, self.d_model)
+        return x + self.w0(updates)
+
 class FeatureEncoder(nn.Module):
     def __init__(self, d_model):
         super().__init__()
