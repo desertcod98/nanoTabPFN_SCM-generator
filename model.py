@@ -16,6 +16,26 @@ class NanoTabPFN(nn.Module):
         Y_embeddings_unsqueezed = torch.unsqueeze(Y_embeddings, 2)
         embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
 
+class NanoTabPFNBlock(nn.Module):
+    def __init__(self, d_model, d_k, mlp_width, mlp_deapth):
+        super().__init__()
+        self.d_model = d_model
+        self.d_k = d_k
+        self.feature_attention = FeatureAttention(d_model, d_k)
+        self.datapoint_attention = DatapointAttention(d_model, d_k)
+        self.mlp = MLP(d_model, mlp_width, mlp_deapth)
+
+        eps = 1e-9
+        self.norm1 = LayerNorm(d_model, eps)
+        self.norm2 = LayerNorm(d_model, eps)
+        self.norm3 = LayerNorm(d_model, eps)
+        
+
+    def forward(self, x, single_eval_pos):
+        x = self.norm1(x + self.feature_attention(x))
+        x = self.norm2(x + self.datapoint_attention(x, single_eval_pos))
+        return self.norm3(x + self.mlp(x))
+
 
 class LayerNorm(nn.Module):
     def __init__(self, d_model, eps):
