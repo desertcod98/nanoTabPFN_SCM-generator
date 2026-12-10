@@ -17,13 +17,13 @@ class NanoTabPFN(nn.Module):
         embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
 
 class NanoTabPFNBlock(nn.Module):
-    def __init__(self, d_model, d_k, mlp_width, mlp_deapth):
+    def __init__(self, d_model, d_k, mlp_width, mlp_depth):
         super().__init__()
         self.d_model = d_model
         self.d_k = d_k
         self.feature_attention = FeatureAttention(d_model, d_k)
         self.datapoint_attention = DatapointAttention(d_model, d_k)
-        self.mlp = MLP(d_model, mlp_width, mlp_deapth)
+        self.mlp = MLP(d_model, mlp_width, mlp_depth)
 
         eps = 1e-9
         self.norm1 = LayerNorm(d_model, eps)
@@ -53,13 +53,13 @@ class LayerNorm(nn.Module):
         return x_cap * self.weight + self.bias
         
 class MLP(nn.Module):
-    def __init__(self, d_model, mlp_width, mlp_deapth):
+    def __init__(self, d_model, mlp_width, mlp_depth):
         super().__init__()
         first_layer = nn.Linear(d_model, mlp_width)
         output_layer = nn.Linear(mlp_width, d_model)
 
         hidden_layers = []
-        for i in range(mlp_deapth - 2):
+        for i in range(mlp_depth - 2):
             hidden_layers += [nn.Linear(mlp_width, mlp_width), nn.GELU()]
         
         self.sequential = nn.Sequential(
