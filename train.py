@@ -3,26 +3,24 @@ from model import NanoTabPFN
 from torch import nn
 from schedulefree import AdamWScheduleFree
 
-
 if __name__ == "__main__":
-	(x, y, metadata) = load_dataset()
-	single_eval_pos = metadata['single_eval_pos']
+	x, y, metadata = load_dataset()
+	B = int(metadata['original_batch_size'][0])
 
-	x, y = x.unsqueeze(0), y.unsqueeze(0)
-	x_train, y_train = x[:, :single_eval_pos], y[:, :single_eval_pos]
-	x_test, y_test = x[:, single_eval_pos:], y[:, single_eval_pos:]
-
-	model = NanoTabPFN(96, 96//4, 192, 2, 3, 2)
+	model = NanoTabPFN(96, 96 // 4, 192, 2, 3, 2)
 	optimizer = AdamWScheduleFree(model.parameters(), lr=1e-3, weight_decay=0)
 	criterion = nn.CrossEntropyLoss()
 
 	model.train()
 	optimizer.train()
-	for step in range(1000):
+	for i in range(0, len(x), B):
+		pos = int(metadata['single_eval_pos'][i])
+		xb, yb = x[i:i+B], y[i:i+B]
+		
 		optimizer.zero_grad()
-		logits = model(x_train, y_train, x_test)
+		logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
 
 		# reshape to make the two tensors comparable
-		loss = criterion(logits.reshape(-1, 2), y_test.long().reshape(-1))
+		loss = criterion(logits.reshape(-1, 2), yb[:, pos:].long().reshape(-1))
 		loss.backward()
 		optimizer.step()
