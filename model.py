@@ -15,6 +15,9 @@ class NanoTabPFN(nn.Module):
         Y_embeddings = self.target_encoder(Y_train, X_test.shape[1])
         Y_embeddings_unsqueezed = torch.unsqueeze(Y_embeddings, 2)
         embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
+
+
+
 class FeatureAttention(nn.Module):
     def __init__(self, d_model, d_k):
         super().__init__()
@@ -62,7 +65,7 @@ class FeatureAttention(nn.Module):
 
         # for view after transpose we need continuous as indexes do not match order in memory
         updates = updates.contiguous().view(B, R, C, self.d_model)
-        return x + self.w0(updates)
+        return self.w0(updates)
 
 class DatapointAttention(nn.Module):
     def __init__(self, d_model, d_k):
@@ -116,7 +119,7 @@ class DatapointAttention(nn.Module):
 
         # for view after transpose we need continuous as indexes do not match order in memory
         updates = updates.contiguous().view(B, R, C, self.d_model)
-        return x + self.w0(updates)
+        return self.w0(updates)
 
 class FeatureEncoder(nn.Module):
     def __init__(self, d_model):
