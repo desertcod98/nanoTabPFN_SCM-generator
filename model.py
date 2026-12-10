@@ -55,9 +55,9 @@ class LayerNorm(nn.Module):
 
     def forward(self, x):
         means = torch.mean(x, dim=-1, keepdim=True)
-        standard_deviations = torch.std(x, dim=-1, keepdim=True, unbiased=False)
+        variances = torch.var(x, dim=-1, keepdim=True, unbiased=False)
 
-        x_cap = (x - means) / (standard_deviations + self.eps)
+        x_cap = (x - means) / torch.sqrt(variances + self.eps)
 
         return x_cap * self.weight + self.bias
         
