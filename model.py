@@ -64,6 +64,60 @@ class FeatureAttention(nn.Module):
         updates = updates.contiguous().view(B, R, C, self.d_model)
         return x + self.w0(updates)
 
+class DatapointAttention(nn.Module):
+    def __init__(self, d_model, d_k):
+        super().__init__()
+        if d_model % d_k != 0:
+            raise ValueError(f"d_model ({d_model}) must be divisible by d_k ({d_k})")
+        self.d_k = d_k
+        self.n_heads = d_model//d_k
+        self.d_model = d_model
+
+        self.wq = nn.Linear(d_model, d_model, bias=False)
+        self.wk = nn.Linear(d_model, d_model, bias=False)
+        self.wv = nn.Linear(d_model, d_model, bias=False)
+        self.w0 = nn.Linear(d_model, d_model, bias=False)
+
+    # as the test rows never have to show their value to any other row,
+    # we just do not compute their K and V
+    # we also pass single_eval_pos as it can change with each forward run
+    def forward(self, x, single_eval_pos):  
+        # x has dimension (B, R, C, d_model)
+        B = x.shape[0]
+        R = x.shape[1]
+        C = x.shape[2]
+
+        x_train = x[:, :single_eval_pos]
+        
+        q = self.wq(x)
+        k = self.wk(x_train)
+        v = self.wv(x_train)
+
+        # split in different heads
+        q = q.view(B, R, C, self.n_heads, self.d_k)
+        q = q.transpose(1, 3)
+
+        k = k.view(B, single_eval_pos, C, self.n_heads, self.d_k)
+        k = k.transpose(1, 3)
+
+        # q has dim (B, h, C, R, d_k)
+        # k.transpose(-2, -1) has dim (B, h, C, d_k, single_eval_pos)
+        # scores has dim (B, h, C, R, single_eval_pos)
+        scores = torch.softmax(q @ k.transpose(-2, -1) / self.d_k ** 0.5, dim=-1)
+
+        
+        v = v.view(B, single_eval_pos, C, self.n_heads, self.d_k)
+        v = v.transpose(1, 3)
+        # v has dim (B, h, C, single_eval_pos, d_k)
+
+        updates = scores @ v
+        # updates has dim (B, h, C, R, d_k)
+        updates = updates.transpose(1, 3)
+
+        # for view after transpose we need continuous as indexes do not match order in memory
+        updates = updates.contiguous().view(B, R, C, self.d_model)
+        return x + self.w0(updates)
+
 class FeatureEncoder(nn.Module):
     def __init__(self, d_model):
         super().__init__()
