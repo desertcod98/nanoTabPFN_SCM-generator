@@ -16,7 +16,25 @@ class NanoTabPFN(nn.Module):
         Y_embeddings_unsqueezed = torch.unsqueeze(Y_embeddings, 2)
         embeddings = torch.cat([X_embeddings, Y_embeddings_unsqueezed], dim=2)
 
+class MLP(nn.Module):
+    def __init__(self, d_model, mlp_width, mlp_deapth):
+        super().__init__()
+        first_layer = nn.Linear(d_model, mlp_width)
+        output_layer = nn.Linear(mlp_width, d_model)
 
+        hidden_layers = []
+        for i in range(mlp_deapth - 2):
+            hidden_layers += [nn.Linear(mlp_width, mlp_width), nn.GELU()]
+        
+        self.sequential = nn.Sequential(
+            first_layer,
+            nn.GELU(),
+            *hidden_layers,
+            output_layer
+        )
+
+    def forward(self, x):
+        return self.sequential(x)
 
 class FeatureAttention(nn.Module):
     def __init__(self, d_model, d_k):
