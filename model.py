@@ -198,8 +198,9 @@ class FeatureEncoder(nn.Module):
         # linear weight matrix has shape (d_model, 1)
         # output needs (batch_size, n_datapoints, n_columns, d_model)
 
-        # TODO maybe clip big outliers after normalization 
-        return self.linear(torch.cat([X_train_normalized, X_test_normalized], dim=1).unsqueeze(-1))
+        x = torch.cat([X_train_normalized, X_test_normalized], dim=1)
+        x = torch.nan_to_num(x, nan=0.0).clip(-100, 100)    
+        return self.linear(x, dim=1).unsqueeze(-1)
 
 class TargetEncoder(nn.Module):
     def __init__(self, d_model):
