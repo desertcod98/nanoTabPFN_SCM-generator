@@ -200,7 +200,7 @@ class FeatureEncoder(nn.Module):
 
         x = torch.cat([X_train_normalized, X_test_normalized], dim=1)
         x = torch.nan_to_num(x, nan=0.0).clip(-100, 100)    
-        return self.linear(x, dim=1).unsqueeze(-1)
+        return self.linear(x.unsqueeze(-1))
 
 class TargetEncoder(nn.Module):
     def __init__(self, d_model):
