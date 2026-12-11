@@ -34,7 +34,7 @@ class NanoTabPFNBlock(nn.Module):
         self.datapoint_attention = DatapointAttention(d_model, d_k)
         self.mlp = MLP(d_model, mlp_width, mlp_depth)
 
-        eps = 1e-9
+        eps = 1e-5
         self.norm1 = LayerNorm(d_model, eps)
         self.norm2 = LayerNorm(d_model, eps)
         self.norm3 = LayerNorm(d_model, eps)
@@ -192,8 +192,8 @@ class FeatureEncoder(nn.Module):
     def forward(self, X_train: torch.Tensor, X_test: torch.Tensor) -> torch.Tensor:
         X_train_mean = X_train.mean(dim=1, keepdim=True)
         X_train_std = X_train.std(dim=1, keepdim=True)
-        X_train_normalized = (X_train - X_train_mean) / (X_train_std + 1e-8)
-        X_test_normalized = (X_test - X_train_mean) / (X_train_std + 1e-8)
+        X_train_normalized = (X_train - X_train_mean) / (X_train_std + 1e-5)
+        X_test_normalized = (X_test - X_train_mean) / (X_train_std + 1e-5)
         # X_normalized has shape (batch_size, n_datapoints, n_columns), 
         # linear weight matrix has shape (d_model, 1)
         # output needs (batch_size, n_datapoints, n_columns, d_model)
