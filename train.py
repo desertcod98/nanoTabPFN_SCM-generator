@@ -23,14 +23,14 @@ def update_progress(pbar, loss, every=50):
         pbar.set_postfix(loss=f"{loss.item():.4f}")
 
 
-def train(save_path="nanotabpfn.pt", save_interval_sec=600):
+def train(save_path="nanotabpfn.pt", save_interval_sec=600, num_classes=2):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
 
     x, y, metadata = load_dataset()
     B = int(metadata['original_batch_size'][0])
 
-    model = NanoTabPFN(96, 96 // 4, 192, 2, 3, 2).to(device)
+    model = NanoTabPFN(96, 96 // 4, 192, 2, 3, num_classes).to(device)
     optimizer = AdamWScheduleFree(model.parameters(), lr=1e-3, weight_decay=0)
     criterion = nn.CrossEntropyLoss()
 
@@ -48,7 +48,7 @@ def train(save_path="nanotabpfn.pt", save_interval_sec=600):
             logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
 
             # reshape to make the two tensors comparable
-            loss = criterion(logits.reshape(-1, 2), yb[:, pos:].long().reshape(-1))
+            loss = criterion(logits.reshape(-1, num_classes), yb[:, pos:].long().reshape(-1))
             loss.backward()
             optimizer.step()
 
