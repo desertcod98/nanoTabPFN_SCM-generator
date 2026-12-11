@@ -50,6 +50,9 @@ def train(save_path="nanotabpfn.pt", save_interval_sec=600, num_classes=2):
             # reshape to make the two tensors comparable
             loss = criterion(logits.reshape(-1, num_classes), yb[:, pos:].long().reshape(-1))
             loss.backward()
+
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+
             optimizer.step()
 
             update_progress(pbar, loss)
