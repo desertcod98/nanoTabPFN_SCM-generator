@@ -18,8 +18,8 @@ def save_weights(model, optimizer, path="nanotabpfn.pt", resume_train=False):
         optimizer.train()
 
 
-def update_progress(pbar, loss, every=50):
-    if pbar.n % every == 0:
+def update_progress(pbar, loss, step, every=50):
+    if step % every == 0:
         pbar.set_postfix(loss=f"{loss.item():.4f}")
 
 
@@ -40,7 +40,7 @@ def train(save_path="nanotabpfn.pt", save_interval_sec=600, num_classes=2):
     pbar = tqdm(range(0, len(x), B), desc="Training", unit="step")
 
     try:
-        for i in pbar:
+        for step, i in enumerate(pbar):
             pos = int(metadata['single_eval_pos'][i])
             xb, yb = x[i:i+B].to(device), y[i:i+B].to(device)
 
@@ -55,7 +55,7 @@ def train(save_path="nanotabpfn.pt", save_interval_sec=600, num_classes=2):
 
             optimizer.step()
 
-            update_progress(pbar, loss)
+            update_progress(pbar, loss, step)
 
             if time.monotonic() - last_save_time >= save_interval_sec:
                 save_weights(model, optimizer, save_path, resume_train=True)
