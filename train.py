@@ -1,4 +1,5 @@
 import time
+from datetime import datetime
 import torch
 from torch import nn
 from schedulefree import AdamWScheduleFree
@@ -8,10 +9,14 @@ from dataset_loader import load_dataset
 from model import NanoTabPFN
 
 
-def save_weights(model, optimizer, path="nanotabpfn.pt", resume_train=False):
+def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt", resume_train=False):
     model.eval()
     optimizer.eval()
-    torch.save(model.state_dict(), path)
+    torch.save({
+        "config": config,
+        "train_config": train_config,
+        "state_dict": model.state_dict(),
+    }, path)
     print(f"Saved weights to {path}")
     if resume_train:
         model.train()
@@ -23,15 +28,43 @@ def update_progress(pbar, loss, step, every=50):
         pbar.set_postfix(loss=f"{loss.item():.4f}")
 
 
-def train(save_path="nanotabpfn.pt", save_interval_sec=600, num_classes=2):
+def train(
+    d_model,
+    d_k,
+    mlp_width,
+    mlp_depth,
+    num_blocks,
+    num_classes,
+    lr,
+    weight_decay,
+    save_path=None,
+    save_interval_sec=600,
+):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
+
+    if save_path is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        save_path = f"nanotabpfn_{timestamp}.pt"
+
+    model_config = {
+        "d_model": d_model,
+        "d_k": d_k,
+        "mlp_width": mlp_width,
+        "mlp_depth": mlp_depth,
+        "num_blocks": num_blocks,
+        "num_classes": num_classes,
+    }
+    train_config = {
+        "lr": lr,
+        "weight_decay": weight_decay,
+    }
 
     x, y, metadata = load_dataset()
     B = int(metadata['original_batch_size'][0])
 
-    model = NanoTabPFN(96, 96 // 4, 192, 2, 3, num_classes).to(device)
-    optimizer = AdamWScheduleFree(model.parameters(), lr=1e-3, weight_decay=0)
+    model = NanoTabPFN(**model_config).to(device)
+    optimizer = AdamWScheduleFree(model.parameters(), lr=lr, weight_decay=weight_decay)
     criterion = nn.CrossEntropyLoss()
 
     model.train()
@@ -58,14 +91,23 @@ def train(save_path="nanotabpfn.pt", save_interval_sec=600, num_classes=2):
             update_progress(pbar, loss, step)
 
             if time.monotonic() - last_save_time >= save_interval_sec:
-                save_weights(model, optimizer, save_path, resume_train=True)
+                save_weights(model, optimizer, model_config, train_config, save_path, resume_train=True)
                 last_save_time = time.monotonic()
     except KeyboardInterrupt:
         print("Training stopped.")
     finally:
         pbar.close()
-        save_weights(model, optimizer, save_path, resume_train=False)
+        save_weights(model, optimizer, model_config, train_config, save_path, resume_train=False)
 
 
 if __name__ == "__main__":
-    train()
+    train(
+        d_model=96,
+        d_k=96 // 4,
+        mlp_width=192,
+        mlp_depth=2,
+        num_blocks=3,
+        num_classes=2,
+        lr=1e-3,
+        weight_decay=0,
+    )
