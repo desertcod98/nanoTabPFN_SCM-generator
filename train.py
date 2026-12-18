@@ -8,10 +8,11 @@ from schedulefree import AdamWScheduleFree
 from tqdm import tqdm
 
 from dataset_loader import load_dataset
+from eval import eval_spambase
 from model import NanoTabPFN
 
 
-def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt", resume_train=False):
+def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt"):
     model.eval()
     optimizer.eval()
     torch.save({
@@ -20,9 +21,6 @@ def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt", r
         "state_dict": model.state_dict(),
     }, path)
     print(f"Saved weights to {path}")
-    if resume_train:
-        model.train()
-        optimizer.train()
 
 
 def update_progress(pbar, loss, step, every=50):
@@ -42,7 +40,7 @@ def train(
     dataset_path="300k_150x5_2.h5",
     checkpoint_dir=None,
     save_path=None,
-    save_interval_sec=600,
+    save_interval_sec=1200,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
@@ -55,6 +53,9 @@ def train(
             save_path = os.path.join(checkpoint_dir, filename)
         else:
             save_path = filename
+
+    last_path = save_path.replace(".pt", "_last.pt")
+    best_path = save_path.replace(".pt", "_best.pt")
 
     model_config = {
         "d_model": d_model,
@@ -79,6 +80,7 @@ def train(
     model.train()
     optimizer.train()
     last_save_time = time.monotonic()
+    best_auc = -1.0
     pbar = tqdm(range(0, len(x), B), desc="Training", unit="step")
 
     try:
@@ -100,13 +102,22 @@ def train(
             update_progress(pbar, loss, step)
 
             if time.monotonic() - last_save_time >= save_interval_sec:
-                save_weights(model, optimizer, model_config, train_config, save_path, resume_train=True)
+                save_weights(model, optimizer, model_config, train_config, last_path)
+                _, auc = eval_spambase(model, device)
+                if auc > best_auc:
+                    best_auc = auc
+                    save_weights(model, optimizer, model_config, train_config, best_path)
+                model.train()
+                optimizer.train()
                 last_save_time = time.monotonic()
     except KeyboardInterrupt:
         print("Training stopped.")
     finally:
         pbar.close()
-        save_weights(model, optimizer, model_config, train_config, save_path, resume_train=False)
+        save_weights(model, optimizer, model_config, train_config, last_path)
+        _, auc = eval_spambase(model, device)
+        if auc > best_auc:
+            save_weights(model, optimizer, model_config, train_config, best_path)
 
 
 if __name__ == "__main__":

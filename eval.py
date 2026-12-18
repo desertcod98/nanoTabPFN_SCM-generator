@@ -36,6 +36,7 @@ def eval_breast_cancer(model, device):
     )
     acc, auc = predict_and_score(model, device, X_train, X_test, y_train, y_test)
     print(f"Breast Cancer | Accuracy: {acc:.4f} | ROC-AUC: {auc:.4f}")
+    return acc, auc
 
 
 def eval_spambase(model, device, train_size=1000, test_size=1000):
@@ -46,6 +47,7 @@ def eval_spambase(model, device, train_size=1000, test_size=1000):
     )
     acc, auc = predict_and_score(model, device, X_train, X_test, y_train, y_test)
     print(f"Spambase      | Accuracy: {acc:.4f} | ROC-AUC: {auc:.4f}")
+    return acc, auc
 
 
 if __name__ == "__main__":
