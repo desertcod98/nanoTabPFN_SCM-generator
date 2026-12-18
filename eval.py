@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 import torch
 from sklearn.datasets import fetch_openml, load_breast_cancer
@@ -51,7 +52,11 @@ def eval_spambase(model, device, train_size=1000, test_size=1000):
 
 
 if __name__ == "__main__":
-    files = sorted(Path(".").glob("*.pt"))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--checkpoint-dir", type=str, default=".")
+    args = parser.parse_args()
+
+    files = sorted(Path(args.checkpoint_dir).glob("*.pt"))
     for i, f in enumerate(files):
         print(f"{i}: {f}")
     choice = input("File [last]: ")
