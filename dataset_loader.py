@@ -2,8 +2,8 @@ import h5py
 import torch
 
 
-def load_dataset():
-    with h5py.File("300k_150x5_2.h5", "r") as f:
+def load_dataset(path: str = "300k_150x5_2.h5"):
+    with h5py.File(path, "r") as f:
 
         X = torch.from_numpy(f["X"][:]).float()
         y = torch.from_numpy(f["y"][:])

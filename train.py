@@ -1,3 +1,5 @@
+import argparse
+import os
 import time
 from datetime import datetime
 import torch
@@ -37,6 +39,8 @@ def train(
     num_classes,
     lr,
     weight_decay,
+    dataset_path="300k_150x5_2.h5",
+    checkpoint_dir=None,
     save_path=None,
     save_interval_sec=600,
 ):
@@ -45,7 +49,12 @@ def train(
 
     if save_path is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        save_path = f"nanotabpfn_{timestamp}.pt"
+        filename = f"nanotabpfn_{timestamp}.pt"
+        if checkpoint_dir is not None:
+            os.makedirs(checkpoint_dir, exist_ok=True)
+            save_path = os.path.join(checkpoint_dir, filename)
+        else:
+            save_path = filename
 
     model_config = {
         "d_model": d_model,
@@ -60,7 +69,7 @@ def train(
         "weight_decay": weight_decay,
     }
 
-    x, y, metadata = load_dataset()
+    x, y, metadata = load_dataset(dataset_path)
     B = int(metadata['original_batch_size'][0])
 
     model = NanoTabPFN(**model_config).to(device)
@@ -101,6 +110,11 @@ def train(
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset", type=str, default="300k_150x5_2.h5")
+    parser.add_argument("--checkpoint-dir", type=str, default=None)
+    args = parser.parse_args()
+
     train(
         d_model=96,
         d_k=96 // 4,
@@ -110,4 +124,6 @@ if __name__ == "__main__":
         num_classes=2,
         lr=1e-3,
         weight_decay=0,
+        dataset_path=args.dataset,
+        checkpoint_dir=args.checkpoint_dir,
     )
