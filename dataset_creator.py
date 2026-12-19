@@ -1,0 +1,54 @@
+import torch
+import random
+
+def generate_datasets(n_datasets, n_rows, n_features, n_classes):
+    # 1) sample a directed acyclic graph (DAG) using Growing Network with Redirection with K parents
+    # 2) for each unit in the graph sample a compute function (mini-MLP, decisiontree, etc) 
+    #    which also takes Gaussian noise in the calculation input
+    # 3) generate dataset passing Gaussian noise in the roots
+    # 4) sample X and y in the units
+    # 5) discretize y by choosing some splits to assign to each class
+    pass
+
+def generate_DAG_with_GNR(
+        n_features,
+        max_nodes_factor = 4, 
+        p_redirect = 0.3, 
+        p_geometric_parent = 0.5, 
+        p_root_min = 0.05, 
+        p_root_max = 0.35
+        ):
+    # 1 is the y column
+    min_n_nodes = n_features + 1 
+    n_nodes = random.randint(min_n_nodes, max_nodes_factor * min_n_nodes)
+
+    parents = [set() for _ in range(n_nodes)]
+
+    # the 0 node is a parent by default, so we subtract 1
+    n_parents_dist = torch.distributions.Geometric(probs=p_geometric_parent) 
+    redirect_dist = torch.distributions.Bernoulli(probs=p_redirect)
+
+    # we sample a p_root for this dataset that determines on average how many roots we have
+    p_root = random.uniform(p_root_min, p_root_max)
+
+    # we skip node 0 as it is always a root
+    for i in range(1, n_nodes):
+        if random.random() < p_root:
+            continue
+
+        # we do min as a node can only have parents in the previous ones
+        n_parents = min(int(n_parents_dist.sample().item()) + 1, i)
+        candidates = random.sample(range(i), n_parents)
+
+        parents_set = set()
+        for parent in candidates:
+            redirect = redirect_dist.sample().item() == 1
+            if redirect and parents[parent]:
+                # cast to list as choice does not work on sets
+                new_parent = random.choice(list(parents[parent]))
+                parents_set.add(new_parent)
+            else:
+                parents_set.add(parent)
+        parents[i] = parents_set
+    return parents
+    
