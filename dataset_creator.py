@@ -19,6 +19,12 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes):
     dag = generate_DAG_with_GNR(n_features)
     functions = generate_compute_functions(dag)
     full_dataset = generate_dataset(dag, functions, n_rows)
+    indices = random.sample(range(len(dag)), n_features + 1)
+    y_idx = indices[0]
+    x_indices = indices[1:]
+
+    X = full_dataset[:, x_indices]
+    y = full_dataset[:, y_idx]
 
 def generate_dataset(dag, functions, n_rows, root_noise_std=1):
     dataset = torch.empty((n_rows, len(dag)))
