@@ -1,6 +1,14 @@
 import torch
 import random
 
+ACTIVATIONS = (
+    torch.tanh,
+    torch.relu,
+    torch.sigmoid,
+    torch.sin,
+    lambda x: x,  # identity
+)
+
 def generate_datasets(n_datasets, n_rows, n_features, n_classes):
     # 1) sample a directed acyclic graph (DAG) using Growing Network with Redirection with K parents
     # 2) for each unit in the graph sample a compute function (mini-MLP, decisiontree, etc) 
@@ -8,7 +16,27 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes):
     # 3) generate dataset passing Gaussian noise in the roots
     # 4) sample X and y in the units
     # 5) discretize y by choosing some splits to assign to each class
-    pass
+    dag = generate_DAG_with_GNR(n_features)
+
+# TODO fixed constant of hidden dimension! to be changed in the future!!
+def make_mini_mlp(n_in):
+    act = random.choice(ACTIVATIONS)
+    hidden_dim = n_in * 2
+    l1 = torch.nn.Linear(n_in, hidden_dim)
+    l2 = torch.nn.Linear(hidden_dim, 1)
+    return lambda x: l2(act(l1(x)))
+
+FUNCTIONS = (
+    make_mini_mlp,
+)
+def generate_compute_functions(dag, noise_std=0.1):
+    functions = [None] * len(dag)
+    for i in range(len(dag)):
+        # n of inputs is n of parents
+        f = random.choice(FUNCTIONS)(len(dag[i]))
+
+        # add noise to all the outputs
+        functions[i] = lambda x, f=f: f(x) + torch.randn(x.shape[0], 1) * noise_std
 
 def generate_DAG_with_GNR(
         n_features,
