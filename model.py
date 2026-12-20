@@ -4,14 +4,14 @@ import torch.nn.functional as F
 
 
 class NanoTabPFN(nn.Module):
-    def __init__(self, d_model, d_k, mlp_width, mlp_depth, num_blocks, num_classes, self_implemented_attention=False):
+    def __init__(self, d_model, d_k, mlp_width, mlp_depth, num_blocks, num_classes, self_implemented=False):
         super().__init__()
         self.d_model = d_model
         self.d_k = d_k
         self.feature_encoder = FeatureEncoder(d_model)
         self.target_encoder = TargetEncoder(d_model)
         self.blocks = nn.ModuleList([
-            NanoTabPFNBlock(d_model, d_k, mlp_width, mlp_depth, self_implemented_attention=self_implemented_attention)
+            NanoTabPFNBlock(d_model, d_k, mlp_width, mlp_depth, self_implemented=self_implemented)
             for _ in range(num_blocks)
         ])
         self.decoder = MLP(d_model, mlp_width, 2, mlp_output_width=num_classes)
@@ -27,18 +27,19 @@ class NanoTabPFN(nn.Module):
         return self.decoder(embeddings[:, single_eval_pos:, -1, :])
 
 class NanoTabPFNBlock(nn.Module):
-    def __init__(self, d_model, d_k, mlp_width, mlp_depth, self_implemented_attention=False):
+    def __init__(self, d_model, d_k, mlp_width, mlp_depth, self_implemented=False):
         super().__init__()
         self.d_model = d_model
         self.d_k = d_k
-        self.feature_attention = FeatureAttention(d_model, d_k, self_implemented_attention=self_implemented_attention)
-        self.datapoint_attention = DatapointAttention(d_model, d_k, self_implemented_attention=self_implemented_attention)
+        self.feature_attention = FeatureAttention(d_model, d_k, self_implemented=self_implemented)
+        self.datapoint_attention = DatapointAttention(d_model, d_k, self_implemented=self_implemented)
         self.mlp = MLP(d_model, mlp_width, mlp_depth)
 
         eps = 1e-5
-        self.norm1 = LayerNorm(d_model, eps)
-        self.norm2 = LayerNorm(d_model, eps)
-        self.norm3 = LayerNorm(d_model, eps)
+        Norm = LayerNorm if self_implemented else nn.LayerNorm
+        self.norm1 = Norm(d_model, eps=eps)
+        self.norm2 = Norm(d_model, eps=eps)
+        self.norm3 = Norm(d_model, eps=eps)
         
 
     def forward(self, x, single_eval_pos):
@@ -83,14 +84,14 @@ class MLP(nn.Module):
         return self.sequential(x)
 
 class FeatureAttention(nn.Module):
-    def __init__(self, d_model, d_k, self_implemented_attention=False):
+    def __init__(self, d_model, d_k, self_implemented=False):
         super().__init__()
         if d_model % d_k != 0:
             raise ValueError(f"d_model ({d_model}) must be divisible by d_k ({d_k})")
         self.d_k = d_k
         self.n_heads = d_model//d_k
         self.d_model = d_model
-        self.self_implemented_attention = self_implemented_attention
+        self.self_implemented = self_implemented
 
         self.wq = nn.Linear(d_model, d_model, bias=False)
         self.wk = nn.Linear(d_model, d_model, bias=False)
@@ -107,7 +108,7 @@ class FeatureAttention(nn.Module):
         R = x.shape[1]
         C = x.shape[2]
 
-        if self.self_implemented_attention:
+        if self.self_implemented:
             # split in different heads
             q = q.view(B, R, C, self.n_heads, self.d_k)
             q = q.transpose(2, 3)
@@ -143,14 +144,14 @@ class FeatureAttention(nn.Module):
         return self.w0(updates)
 
 class DatapointAttention(nn.Module):
-    def __init__(self, d_model, d_k, self_implemented_attention=False):
+    def __init__(self, d_model, d_k, self_implemented=False):
         super().__init__()
         if d_model % d_k != 0:
             raise ValueError(f"d_model ({d_model}) must be divisible by d_k ({d_k})")
         self.d_k = d_k
         self.n_heads = d_model//d_k
         self.d_model = d_model
-        self.self_implemented_attention = self_implemented_attention
+        self.self_implemented = self_implemented
 
         self.wq = nn.Linear(d_model, d_model, bias=False)
         self.wk = nn.Linear(d_model, d_model, bias=False)
@@ -172,7 +173,7 @@ class DatapointAttention(nn.Module):
         k = self.wk(x_train)
         v = self.wv(x_train)
 
-        if self.self_implemented_attention:
+        if self.self_implemented:
             # split in different heads
             q = q.view(B, R, C, self.n_heads, self.d_k)
             q = q.transpose(1, 3)
