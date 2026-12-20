@@ -12,8 +12,8 @@ ACTIVATIONS = (
 )
 
 def sample_batch(batch_size, max_classes):
-    n_features = log_uniform_int(2, 10)
-    n_rows = log_uniform_int(80, 256) # TODO make this a power of 2/4/8/16/32/64
+    n_features = log_uniform_int(2, 20)
+    n_rows = log_uniform_int(80, 384) # TODO make this a power of 2/4/8/16/32/64
     n_classes = log_uniform_int(2, max_classes)
     return generate_datasets(batch_size, n_rows, n_features, n_classes)
 
