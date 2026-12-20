@@ -37,6 +37,9 @@ def train(
     num_classes,
     lr,
     weight_decay,
+    batch_size=32,
+    eval_pos=0.8,
+    dataloader=None,
     dataset_path="300k_150x5_2.h5",
     checkpoint_dir=None,
     save_path=None,
@@ -68,10 +71,12 @@ def train(
     train_config = {
         "lr": lr,
         "weight_decay": weight_decay,
+        "batch_size": batch_size,
+        "eval_pos": eval_pos,
     }
 
-    x, y, metadata = load_dataset(dataset_path)
-    B = int(metadata['original_batch_size'][0])
+    if dataloader is None:
+        dataloader = load_dataset(dataset_path, batch_size=batch_size)
 
     model = NanoTabPFN(**model_config).to(device)
     optimizer = AdamWScheduleFree(model.parameters(), lr=lr, weight_decay=weight_decay)
@@ -81,12 +86,14 @@ def train(
     optimizer.train()
     last_save_time = time.monotonic()
     best_auc = -1.0
-    pbar = tqdm(range(0, len(x), B), desc="Training", unit="step")
+    pbar = tqdm(dataloader, desc="Training", unit="step")
 
     try:
-        for step, i in enumerate(pbar):
-            pos = int(metadata['single_eval_pos'][i])
-            xb, yb = x[i:i+B].to(device), y[i:i+B].to(device)
+        for step, (xb, yb) in enumerate(pbar):
+            xb, yb = xb.to(device), yb.to(device)
+
+            # allow both values between 0 and 1 and the exact idx
+            pos = int(xb.shape[1] * eval_pos) if eval_pos < 1 else int(eval_pos)
 
             optimizer.zero_grad()
             logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
@@ -123,6 +130,8 @@ def train(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", type=str, default="300k_150x5_2.h5")
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--eval-pos", type=float, default=0.8)
     parser.add_argument("--checkpoint-dir", type=str, default=None)
     args = parser.parse_args()
 
@@ -135,6 +144,8 @@ if __name__ == "__main__":
         num_classes=2,
         lr=1e-3,
         weight_decay=0,
+        batch_size=args.batch_size,
+        eval_pos=args.eval_pos,
         dataset_path=args.dataset,
         checkpoint_dir=args.checkpoint_dir,
     )
