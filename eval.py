@@ -24,6 +24,7 @@ def predict_and_score(model, device, X_train, X_test, y_train, y_test):
 
     with torch.no_grad():
         logits = model(X_train_t, y_train_t, X_test_t).squeeze(0)
+        logits = logits[:, :int(y_train.max()) + 1]
         probs = torch.softmax(logits, dim=-1)[:, 1].cpu().numpy()
         preds = logits.argmax(dim=-1).cpu().numpy()
 
