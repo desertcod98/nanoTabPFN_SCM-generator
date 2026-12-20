@@ -51,5 +51,15 @@ python eval.py --checkpoint-dir checkpoint
 
 ## References
 
-- Alexander Pfefferle, Johannes Hog, Lennart Purucker, Frank Hutter. *nanoTabPFN: A Lightweight and Educational Reimplementation of TabPFN*. arXiv:2511.03634, 2025. https://arxiv.org/abs/2511.03634
-- Official nanoTabPFN repository: https://github.com/automl/nanoTabPFN
+Official repository: https://github.com/automl/nanoTabPFN
+
+Paper ([PDF](https://arxiv.org/pdf/2511.03634)):
+
+```bibtex
+@article{pfefferle2025nanotabpfn,
+  title={nanoTabPFN: A Lightweight and Educational Reimplementation of TabPFN},
+  author={Pfefferle, Alexander and Hog, Johannes and Purucker, Lennart and Hutter, Frank},
+  journal={arXiv preprint arXiv:2511.03634},
+  year={2025}
+}
+```
