@@ -54,17 +54,16 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = 2):
 # we use k centroids to choose the classes
 def discretize_y(y: torch.Tensor, n_classes):
     # normalize different nodes to have distanes be on the same scale
-    y_norm = (y - y.mean(dim=0, keepdim=True)) / y.std(dim=0, keepdim=True).clamp(min=1e-8)
-    y_unique = y_norm.unique(dim=0)
-
+    std = y.std(dim=0, keepdim=True)
     # 2 is the mininum number of classes, degenerate y
-    if len(y_unique) < 2:
+    if (std < 1e-8).all():
         return None
+    y_norm = (y - y.mean(dim=0, keepdim=True)) / std.clamp(min=1e-8)
 
     # k = actual number of classes
-    k = min(n_classes, len(y_unique))
-    centroids_indexes = torch.randperm(len(y_unique))[:k]
-    centroids = y_unique[centroids_indexes]
+    k = min(n_classes, len(y_norm))
+    centroids_indexes = torch.randperm(len(y_norm))[:k]
+    centroids = y_norm[centroids_indexes]
 
     # this is the collection of distances between each y_norm point and
     # each centroid, shape (N, M) where N is len(y_norm) and M is len(centroids)
