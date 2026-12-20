@@ -11,7 +11,7 @@ from tqdm import tqdm
 from dataset_loader import load_dataset
 from eval import eval_spambase
 from model import NanoTabPFN
-
+import dataset_stream
 
 def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt"):
     model.eval()
@@ -120,9 +120,12 @@ if __name__ == "__main__":
     with open(args.config, "rb") as f:
         cfg = tomllib.load(f)
 
+    batch_size = cfg["train"]["batch_size"]
     if args.online:
-        raise NotImplementedError("Online dataloader not wired yet")
+        n_cpus = os.cpu_count() or 1
+        num_workers = n_cpus if n_cpus <= 4 else n_cpus - 1
+        dataloader = dataset_stream.get_loader(batch_size, num_workers)
     else:
-        dataloader = load_dataset(args.dataset_path, batch_size=cfg["train"]["batch_size"])
+        dataloader = load_dataset(args.dataset_path, batch_size=batch_size)
 
     train(cfg["model"], cfg["train"], dataloader, checkpoint_dir=args.checkpoint_dir)
