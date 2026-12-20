@@ -1,4 +1,3 @@
-
 # NanoTabPFN + SCM Dataset Generator
 
 Working implementation of the NanoTabPFN architecture ([paper](https://arxiv.org/abs/2511.03634)) with a custom online SCM (Structural Causal Model) dataset generator.
@@ -28,7 +27,6 @@ A 1-hour online run on a Colab L4 with `d_model=192`, `d_k=32`, `mlp_width=384`,
   - 45m (0.53M datasets): 0.8790 acc / 0.9490 ROC-AUC
   - 60m (0.70M datasets): 0.9130 acc / 0.9569 ROC-AUC
 
-
 ## Usage
 
 ```bash
@@ -36,10 +34,16 @@ pip install -r requirements.txt
 
 # online SCM training
 python train.py --online
+```
 
-# offline training from .h5
+For offline training, download the original nanoTabPFN prior data dump from [Figshare](https://figshare.com/s/63fc1ada93e42e388e63):
+
+```bash
+curl -L -o 300k_150x5_2.h5 "https://ndownloader.figshare.com/files/58932628?private_link=63fc1ada93e42e388e63"
 python train.py --dataset-path 300k_150x5_2.h5
+```
 
+```bash
 # evaluate a checkpoint on Breast Cancer and Spambase datasets
 python eval.py --checkpoint-dir checkpoint
 ```
