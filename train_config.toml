@@ -1,14 +1,15 @@
 [model]
-d_model = 96
-d_k = 24
-mlp_width = 192
+d_model = 192
+d_k = 32
+mlp_width = 384
 mlp_depth = 2
-num_blocks = 3
-num_classes = 2
+num_blocks = 6
+num_classes = 10
 
 [train]
-lr = 1e-3
+lr = 5e-4
 weight_decay = 0
-batch_size = 32
-eval_pos = 0.8
-save_interval_sec = 1200
+batch_size = 64
+eval_pos = [0.2, 0.9]
+save_interval_sec = 900
+max_time_sec = 3600
