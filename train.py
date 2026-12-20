@@ -71,7 +71,8 @@ def train(
 
     try:
         for step, (xb, yb) in enumerate(pbar):
-            xb, yb = xb.to(device), yb.to(device)
+            xb = xb.to(device, non_blocking=True)
+            yb = yb.to(device, non_blocking=True)
 
             # allow both values between 0 and 1 and the exact idx
             pos = int(xb.shape[1] * eval_pos) if eval_pos < 1 else int(eval_pos)
@@ -123,7 +124,7 @@ if __name__ == "__main__":
     batch_size = cfg["train"]["batch_size"]
     if args.online:
         n_cpus = os.cpu_count() or 1
-        num_workers = max(1, n_cpus - 1)
+        num_workers = n_cpus if n_cpus <= 4 else n_cpus - 1
         dataloader = dataset_stream.get_loader(
             batch_size, num_workers, max_classes=cfg["model"]["num_classes"]
         )
