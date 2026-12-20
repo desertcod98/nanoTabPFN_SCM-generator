@@ -1,16 +1,17 @@
 import torch
 from torch import nn
+import torch.nn.functional as F
 
 
 class NanoTabPFN(nn.Module):
-    def __init__(self, d_model, d_k, mlp_width, mlp_depth, num_blocks, num_classes):
+    def __init__(self, d_model, d_k, mlp_width, mlp_depth, num_blocks, num_classes, self_implemented_attention=False):
         super().__init__()
         self.d_model = d_model
         self.d_k = d_k
         self.feature_encoder = FeatureEncoder(d_model)
         self.target_encoder = TargetEncoder(d_model)
         self.blocks = nn.ModuleList([
-            NanoTabPFNBlock(d_model, d_k, mlp_width, mlp_depth)
+            NanoTabPFNBlock(d_model, d_k, mlp_width, mlp_depth, self_implemented_attention=self_implemented_attention)
             for _ in range(num_blocks)
         ])
         self.decoder = MLP(d_model, mlp_width, 2, mlp_output_width=num_classes)
@@ -26,12 +27,12 @@ class NanoTabPFN(nn.Module):
         return self.decoder(embeddings[:, single_eval_pos:, -1, :])
 
 class NanoTabPFNBlock(nn.Module):
-    def __init__(self, d_model, d_k, mlp_width, mlp_depth):
+    def __init__(self, d_model, d_k, mlp_width, mlp_depth, self_implemented_attention=False):
         super().__init__()
         self.d_model = d_model
         self.d_k = d_k
-        self.feature_attention = FeatureAttention(d_model, d_k)
-        self.datapoint_attention = DatapointAttention(d_model, d_k)
+        self.feature_attention = FeatureAttention(d_model, d_k, self_implemented_attention=self_implemented_attention)
+        self.datapoint_attention = DatapointAttention(d_model, d_k, self_implemented_attention=self_implemented_attention)
         self.mlp = MLP(d_model, mlp_width, mlp_depth)
 
         eps = 1e-5
@@ -82,13 +83,14 @@ class MLP(nn.Module):
         return self.sequential(x)
 
 class FeatureAttention(nn.Module):
-    def __init__(self, d_model, d_k):
+    def __init__(self, d_model, d_k, self_implemented_attention=False):
         super().__init__()
         if d_model % d_k != 0:
             raise ValueError(f"d_model ({d_model}) must be divisible by d_k ({d_k})")
         self.d_k = d_k
         self.n_heads = d_model//d_k
         self.d_model = d_model
+        self.self_implemented_attention = self_implemented_attention
 
         self.wq = nn.Linear(d_model, d_model, bias=False)
         self.wk = nn.Linear(d_model, d_model, bias=False)
@@ -105,39 +107,50 @@ class FeatureAttention(nn.Module):
         R = x.shape[1]
         C = x.shape[2]
 
-        # split in different heads
-        q = q.view(B, R, C, self.n_heads, self.d_k)
-        q = q.transpose(2, 3)
+        if self.self_implemented_attention:
+            # split in different heads
+            q = q.view(B, R, C, self.n_heads, self.d_k)
+            q = q.transpose(2, 3)
 
-        k = k.view(B, R, C, self.n_heads, self.d_k)
-        k = k.transpose(2, 3)
+            k = k.view(B, R, C, self.n_heads, self.d_k)
+            k = k.transpose(2, 3)
 
-        # q has dim (B, R, h, C, d_k)
-        # k.transpose(-2, -1) has dim (B, R, h, d_k, C)
-        # scores has dim (B, R, h, C, C)
-        scores = torch.softmax(q @ k.transpose(-2, -1) / self.d_k ** 0.5, dim=-1)
+            # q has dim (B, R, h, C, d_k)
+            # k.transpose(-2, -1) has dim (B, R, h, d_k, C)
+            # scores has dim (B, R, h, C, C)
+            scores = torch.softmax(q @ k.transpose(-2, -1) / self.d_k ** 0.5, dim=-1)
 
-        
-        v = v.view(B, R, C, self.n_heads, self.d_k)
-        v = v.transpose(2, 3)
-        # v has dim (B, R, h, C, d_k)
+            v = v.view(B, R, C, self.n_heads, self.d_k)
+            v = v.transpose(2, 3)
+            # v has dim (B, R, h, C, d_k)
 
-        updates = scores @ v
-        # updates has dim (B, R, h, C, d_k)
-        updates = updates.transpose(2, 3)
+            updates = scores @ v
+            # updates has dim (B, R, h, C, d_k)
+            updates = updates.transpose(2, 3)
 
-        # for view after transpose we need continuous as indexes do not match order in memory
-        updates = updates.contiguous().view(B, R, C, self.d_model)
+            # for view after transpose we need continuous as indexes do not match order in memory
+            updates = updates.contiguous().view(B, R, C, self.d_model)
+        else:
+            # PyTorch wants 4D (batch, h, seq, d_k) to benefit from Flash Attention
+            # merge B and R into batch -> (B*R, h, C, d_k)
+            q = q.view(B * R, C, self.n_heads, self.d_k).transpose(1, 2)
+            k = k.view(B * R, C, self.n_heads, self.d_k).transpose(1, 2)
+            v = v.view(B * R, C, self.n_heads, self.d_k).transpose(1, 2)
+            updates = F.scaled_dot_product_attention(q, k, v)
+            # restore (B, R, C, d_model)
+            updates = updates.transpose(1, 2).contiguous().view(B, R, C, self.d_model)
+
         return self.w0(updates)
 
 class DatapointAttention(nn.Module):
-    def __init__(self, d_model, d_k):
+    def __init__(self, d_model, d_k, self_implemented_attention=False):
         super().__init__()
         if d_model % d_k != 0:
             raise ValueError(f"d_model ({d_model}) must be divisible by d_k ({d_k})")
         self.d_k = d_k
         self.n_heads = d_model//d_k
         self.d_model = d_model
+        self.self_implemented_attention = self_implemented_attention
 
         self.wq = nn.Linear(d_model, d_model, bias=False)
         self.wk = nn.Linear(d_model, d_model, bias=False)
@@ -159,29 +172,39 @@ class DatapointAttention(nn.Module):
         k = self.wk(x_train)
         v = self.wv(x_train)
 
-        # split in different heads
-        q = q.view(B, R, C, self.n_heads, self.d_k)
-        q = q.transpose(1, 3)
+        if self.self_implemented_attention:
+            # split in different heads
+            q = q.view(B, R, C, self.n_heads, self.d_k)
+            q = q.transpose(1, 3)
 
-        k = k.view(B, single_eval_pos, C, self.n_heads, self.d_k)
-        k = k.transpose(1, 3)
+            k = k.view(B, single_eval_pos, C, self.n_heads, self.d_k)
+            k = k.transpose(1, 3)
 
-        # q has dim (B, h, C, R, d_k)
-        # k.transpose(-2, -1) has dim (B, h, C, d_k, single_eval_pos)
-        # scores has dim (B, h, C, R, single_eval_pos)
-        scores = torch.softmax(q @ k.transpose(-2, -1) / self.d_k ** 0.5, dim=-1)
+            # q has dim (B, h, C, R, d_k)
+            # k.transpose(-2, -1) has dim (B, h, C, d_k, single_eval_pos)
+            # scores has dim (B, h, C, R, single_eval_pos)
+            scores = torch.softmax(q @ k.transpose(-2, -1) / self.d_k ** 0.5, dim=-1)
 
-        
-        v = v.view(B, single_eval_pos, C, self.n_heads, self.d_k)
-        v = v.transpose(1, 3)
-        # v has dim (B, h, C, single_eval_pos, d_k)
+            v = v.view(B, single_eval_pos, C, self.n_heads, self.d_k)
+            v = v.transpose(1, 3)
+            # v has dim (B, h, C, single_eval_pos, d_k)
 
-        updates = scores @ v
-        # updates has dim (B, h, C, R, d_k)
-        updates = updates.transpose(1, 3)
+            updates = scores @ v
+            # updates has dim (B, h, C, R, d_k)
+            updates = updates.transpose(1, 3)
 
-        # for view after transpose we need continuous as indexes do not match order in memory
-        updates = updates.contiguous().view(B, R, C, self.d_model)
+            # for view after transpose we need continuous as indexes do not match order in memory
+            updates = updates.contiguous().view(B, R, C, self.d_model)
+        else:
+            # PyTorch wants 4D (batch, h, seq, d_k) to benefit from Flash Attention
+            # move C next to B with permute, then merge into (B*C, h, R/S, d_k)
+            q = q.view(B, R, C, self.n_heads, self.d_k).permute(0, 2, 3, 1, 4).reshape(B * C, self.n_heads, R, self.d_k)
+            k = k.view(B, single_eval_pos, C, self.n_heads, self.d_k).permute(0, 2, 3, 1, 4).reshape(B * C, self.n_heads, single_eval_pos, self.d_k)
+            v = v.view(B, single_eval_pos, C, self.n_heads, self.d_k).permute(0, 2, 3, 1, 4).reshape(B * C, self.n_heads, single_eval_pos, self.d_k)
+            updates = F.scaled_dot_product_attention(q, k, v)
+            # unmerge (B, C) and permute back to (B, R, C, d_model)
+            updates = updates.view(B, C, self.n_heads, R, self.d_k).permute(0, 3, 1, 2, 4).contiguous().view(B, R, C, self.d_model)
+
         return self.w0(updates)
 
 class FeatureEncoder(nn.Module):
