@@ -1,6 +1,7 @@
 import argparse
 import os
 import time
+import tomllib
 from datetime import datetime
 import torch
 from torch import nn
@@ -29,21 +30,11 @@ def update_progress(pbar, loss, step, every=50):
 
 
 def train(
-    d_model,
-    d_k,
-    mlp_width,
-    mlp_depth,
-    num_blocks,
-    num_classes,
-    lr,
-    weight_decay,
-    batch_size=32,
-    eval_pos=0.8,
-    dataloader=None,
-    dataset_path="300k_150x5_2.h5",
+    model_config,
+    train_config,
+    dataloader,
     checkpoint_dir=None,
     save_path=None,
-    save_interval_sec=1200,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
@@ -60,26 +51,16 @@ def train(
     last_path = save_path.replace(".pt", "_last.pt")
     best_path = save_path.replace(".pt", "_best.pt")
 
-    model_config = {
-        "d_model": d_model,
-        "d_k": d_k,
-        "mlp_width": mlp_width,
-        "mlp_depth": mlp_depth,
-        "num_blocks": num_blocks,
-        "num_classes": num_classes,
-    }
-    train_config = {
-        "lr": lr,
-        "weight_decay": weight_decay,
-        "batch_size": batch_size,
-        "eval_pos": eval_pos,
-    }
-
-    if dataloader is None:
-        dataloader = load_dataset(dataset_path, batch_size=batch_size)
+    num_classes = model_config["num_classes"]
+    eval_pos = train_config["eval_pos"]
+    save_interval_sec = train_config["save_interval_sec"]
 
     model = NanoTabPFN(**model_config).to(device)
-    optimizer = AdamWScheduleFree(model.parameters(), lr=lr, weight_decay=weight_decay)
+    optimizer = AdamWScheduleFree(
+        model.parameters(),
+        lr=train_config["lr"],
+        weight_decay=train_config["weight_decay"],
+    )
     criterion = nn.CrossEntropyLoss()
 
     model.train()
@@ -99,6 +80,7 @@ def train(
             logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
 
             # reshape to make the two tensors comparable
+            # TODO URGENT num_classes is variable when generating online! FIX!
             loss = criterion(logits.reshape(-1, num_classes), yb[:, pos:].long().reshape(-1))
             loss.backward()
 
@@ -129,23 +111,19 @@ def train(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", type=str, default="300k_150x5_2.h5")
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--eval-pos", type=float, default=0.8)
+    parser.add_argument("--config", type=str, default="train_config.toml")
+    data_group = parser.add_mutually_exclusive_group()
+    data_group.add_argument("--online", action="store_true")
+    data_group.add_argument("--dataset-path", type=str, default="300k_150x5_2.h5")
     parser.add_argument("--checkpoint-dir", type=str, default=None)
     args = parser.parse_args()
 
-    train(
-        d_model=96,
-        d_k=96 // 4,
-        mlp_width=192,
-        mlp_depth=2,
-        num_blocks=3,
-        num_classes=2,
-        lr=1e-3,
-        weight_decay=0,
-        batch_size=args.batch_size,
-        eval_pos=args.eval_pos,
-        dataset_path=args.dataset,
-        checkpoint_dir=args.checkpoint_dir,
-    )
+    with open(args.config, "rb") as f:
+        cfg = tomllib.load(f)
+
+    if args.online:
+        raise NotImplementedError("Online dataloader not wired yet")
+    else:
+        dataloader = load_dataset(args.dataset_path, batch_size=cfg["train"]["batch_size"])
+
+    train(cfg["model"], cfg["train"], dataloader, checkpoint_dir=args.checkpoint_dir)
