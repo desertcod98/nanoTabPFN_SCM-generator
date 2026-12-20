@@ -43,7 +43,7 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = 2):
         # TODO handle degenerate y (discretize_y returns None)
         y_discretized = discretize_y(y, n_classes)
         X_all[i, :, :] = X
-        y_all[i, :, :] = y_discretized
+        y_all[i, :] = y_discretized
     return (X_all, y_all)
 
 # instead of discretizing 1 node, we use y_dim many nodes, to allow 
