@@ -37,7 +37,9 @@ def train(
     save_path=None,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Using device: {device}")
+    # check if device supports bf16
+    use_bf16 = device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8
+    print(f"Using device: {device} (bf16 autocast: {use_bf16})")
 
     if save_path is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -78,10 +80,10 @@ def train(
             pos = int(xb.shape[1] * eval_pos) if eval_pos < 1 else int(eval_pos)
 
             optimizer.zero_grad()
-            logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
-
-            # reshape to make the two tensors comparable
-            loss = criterion(logits.reshape(-1, num_classes), yb[:, pos:].long().reshape(-1))
+            with torch.amp.autocast(device.type, dtype=torch.bfloat16, enabled=use_bf16):
+                logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
+                # reshape to make the two tensors comparable
+                loss = criterion(logits.reshape(-1, num_classes), yb[:, pos:].long().reshape(-1))
             loss.backward()
 
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
