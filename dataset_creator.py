@@ -1,3 +1,4 @@
+import math
 import torch
 import random
 from distributions import log_uniform_int, geometric, bernoulli
@@ -18,7 +19,6 @@ def sample_batch(batch_size, max_classes):
 
 # y_dim is the number of DAG nodes that are used to divide their data into classes
 # (look in discretize_y)
-@torch.no_grad() # as we use Linear at some point, torch autograd will pointlessly keep the grad in memory
 def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = 2):
     # 1) sample a directed acyclic graph (DAG) using Growing Network with Redirection with K parents
     # 2) for each unit in the graph sample a compute function (mini-MLP, decisiontree, etc) 
@@ -89,9 +89,13 @@ def generate_dataset(dag, functions, n_rows, root_noise_std=1):
 def make_mini_mlp(n_in):
     act = random.choice(ACTIVATIONS)
     hidden_dim = n_in * 2
-    l1 = torch.nn.Linear(n_in, hidden_dim)
-    l2 = torch.nn.Linear(hidden_dim, 1)
-    return lambda x: l2(act(l1(x))).squeeze(-1)
+    b1 = 1.0 / math.sqrt(n_in)
+    b2 = 1.0 / math.sqrt(hidden_dim)
+    w1 = torch.empty(n_in, hidden_dim).uniform_(-b1, b1)
+    bias1 = torch.empty(hidden_dim).uniform_(-b1, b1)
+    w2 = torch.empty(hidden_dim).uniform_(-b2, b2)
+    bias2 = random.uniform(-b2, b2)
+    return lambda x: act(x @ w1 + bias1) @ w2 + bias2
 
 FUNCTIONS = (
     make_mini_mlp,
@@ -147,4 +151,3 @@ def generate_DAG_with_GNR(
                 parents_set.add(parent)
         parents[i] = parents_set
     return parents
-    
