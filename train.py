@@ -123,7 +123,7 @@ if __name__ == "__main__":
     batch_size = cfg["train"]["batch_size"]
     if args.online:
         n_cpus = os.cpu_count() or 1
-        num_workers = n_cpus if n_cpus <= 4 else n_cpus - 1
+        num_workers = max(1, n_cpus - 1)
         dataloader = dataset_stream.get_loader(
             batch_size, num_workers, max_classes=cfg["model"]["num_classes"]
         )
