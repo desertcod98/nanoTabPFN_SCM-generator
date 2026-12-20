@@ -33,7 +33,7 @@ def train(
     model_config,
     train_config,
     dataloader,
-    checkpoint_dir=None,
+    checkpoint_dir="checkpoint",
     save_path=None,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -114,7 +114,7 @@ if __name__ == "__main__":
     data_group = parser.add_mutually_exclusive_group()
     data_group.add_argument("--online", action="store_true")
     data_group.add_argument("--dataset-path", type=str, default="300k_150x5_2.h5")
-    parser.add_argument("--checkpoint-dir", type=str, default=None)
+    parser.add_argument("--checkpoint-dir", type=str, default="checkpoint")
     args = parser.parse_args()
 
     with open(args.config, "rb") as f:

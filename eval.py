@@ -53,7 +53,7 @@ def eval_spambase(model, device, train_size=1000, test_size=1000):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint-dir", type=str, default=".")
+    parser.add_argument("--checkpoint-dir", type=str, default="checkpoint")
     args = parser.parse_args()
 
     files = sorted(Path(args.checkpoint_dir).glob("*.pt"))
