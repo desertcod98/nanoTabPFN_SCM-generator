@@ -21,8 +21,8 @@ def get_loader(batch_size, num_workers, max_classes):
         dataset,
         batch_size=None,          
         num_workers=num_workers, 
-        pin_memory=True,         
-        prefetch_factor=2,       
-        persistent_workers=True, 
+        pin_memory=True,
+        prefetch_factor=4,
+        persistent_workers=True,
         worker_init_fn=worker_init_fn,
     )
