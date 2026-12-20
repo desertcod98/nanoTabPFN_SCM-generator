@@ -1,6 +1,7 @@
 import argparse
 import os
 import time
+import tomllib
 from datetime import datetime
 import torch
 from torch import nn
@@ -10,7 +11,7 @@ from tqdm import tqdm
 from dataset_loader import load_dataset
 from eval import eval_spambase
 from model import NanoTabPFN
-
+import dataset_stream
 
 def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt"):
     model.eval()
@@ -29,18 +30,11 @@ def update_progress(pbar, loss, step, every=50):
 
 
 def train(
-    d_model,
-    d_k,
-    mlp_width,
-    mlp_depth,
-    num_blocks,
-    num_classes,
-    lr,
-    weight_decay,
-    dataset_path="300k_150x5_2.h5",
-    checkpoint_dir=None,
+    model_config,
+    train_config,
+    dataloader,
+    checkpoint_dir="checkpoint",
     save_path=None,
-    save_interval_sec=1200,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
@@ -57,36 +51,30 @@ def train(
     last_path = save_path.replace(".pt", "_last.pt")
     best_path = save_path.replace(".pt", "_best.pt")
 
-    model_config = {
-        "d_model": d_model,
-        "d_k": d_k,
-        "mlp_width": mlp_width,
-        "mlp_depth": mlp_depth,
-        "num_blocks": num_blocks,
-        "num_classes": num_classes,
-    }
-    train_config = {
-        "lr": lr,
-        "weight_decay": weight_decay,
-    }
-
-    x, y, metadata = load_dataset(dataset_path)
-    B = int(metadata['original_batch_size'][0])
+    num_classes = model_config["num_classes"]
+    eval_pos = train_config["eval_pos"]
+    save_interval_sec = train_config["save_interval_sec"]
 
     model = NanoTabPFN(**model_config).to(device)
-    optimizer = AdamWScheduleFree(model.parameters(), lr=lr, weight_decay=weight_decay)
+    optimizer = AdamWScheduleFree(
+        model.parameters(),
+        lr=train_config["lr"],
+        weight_decay=train_config["weight_decay"],
+    )
     criterion = nn.CrossEntropyLoss()
 
     model.train()
     optimizer.train()
     last_save_time = time.monotonic()
     best_auc = -1.0
-    pbar = tqdm(range(0, len(x), B), desc="Training", unit="step")
+    pbar = tqdm(dataloader, desc="Training", unit="step")
 
     try:
-        for step, i in enumerate(pbar):
-            pos = int(metadata['single_eval_pos'][i])
-            xb, yb = x[i:i+B].to(device), y[i:i+B].to(device)
+        for step, (xb, yb) in enumerate(pbar):
+            xb, yb = xb.to(device), yb.to(device)
+
+            # allow both values between 0 and 1 and the exact idx
+            pos = int(xb.shape[1] * eval_pos) if eval_pos < 1 else int(eval_pos)
 
             optimizer.zero_grad()
             logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
@@ -122,19 +110,24 @@ def train(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", type=str, default="300k_150x5_2.h5")
-    parser.add_argument("--checkpoint-dir", type=str, default=None)
+    parser.add_argument("--config", type=str, default="train_config.toml")
+    data_group = parser.add_mutually_exclusive_group()
+    data_group.add_argument("--online", action="store_true")
+    data_group.add_argument("--dataset-path", type=str, default="300k_150x5_2.h5")
+    parser.add_argument("--checkpoint-dir", type=str, default="checkpoint")
     args = parser.parse_args()
 
-    train(
-        d_model=96,
-        d_k=96 // 4,
-        mlp_width=192,
-        mlp_depth=2,
-        num_blocks=3,
-        num_classes=2,
-        lr=1e-3,
-        weight_decay=0,
-        dataset_path=args.dataset,
-        checkpoint_dir=args.checkpoint_dir,
-    )
+    with open(args.config, "rb") as f:
+        cfg = tomllib.load(f)
+
+    batch_size = cfg["train"]["batch_size"]
+    if args.online:
+        n_cpus = os.cpu_count() or 1
+        num_workers = n_cpus if n_cpus <= 4 else n_cpus - 1
+        dataloader = dataset_stream.get_loader(
+            batch_size, num_workers, max_classes=cfg["model"]["num_classes"]
+        )
+    else:
+        dataloader = load_dataset(args.dataset_path, batch_size=batch_size)
+
+    train(cfg["model"], cfg["train"], dataloader, checkpoint_dir=args.checkpoint_dir)
