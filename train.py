@@ -76,8 +76,7 @@ def train(
             xb = xb.to(device, non_blocking=True)
             yb = yb.to(device, non_blocking=True)
 
-            # allow both values between 0 and 1 and the exact idx
-            pos = int(xb.shape[1] * eval_pos) if eval_pos < 1 else int(eval_pos)
+            pos = int(xb.shape[1] * random.uniform(*eval_pos))
 
             optimizer.zero_grad()
             with torch.amp.autocast(device.type, dtype=torch.bfloat16, enabled=use_bf16):
