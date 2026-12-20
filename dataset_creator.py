@@ -10,10 +10,10 @@ ACTIVATIONS = (
     torch.sin
 )
 
-def sample_batch(batch_size):
+def sample_batch(batch_size, max_classes):
     n_features = log_uniform_int(2, 100)
     n_rows = log_uniform_int(100, 1024) # TODO make this a power of 2/4/8/16/32/64
-    n_classes = log_uniform_int(2, 10)
+    n_classes = log_uniform_int(2, max_classes)
     return generate_datasets(batch_size, n_rows, n_features, n_classes)
 
 # y_dim is the number of DAG nodes that are used to divide their data into classes
