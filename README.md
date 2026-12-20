@@ -29,10 +29,10 @@ A 1-hour online run on a Colab L4 with `d_model=192`, `d_k=32`, `mlp_width=384`,
 
 ## Usage
 
+Install dependencies and run online training:
+
 ```bash
 pip install -r requirements.txt
-
-# online SCM training
 python train.py --online
 ```
 
@@ -43,7 +43,13 @@ curl -L -o 300k_150x5_2.h5 "https://ndownloader.figshare.com/files/58932628?priv
 python train.py --dataset-path 300k_150x5_2.h5
 ```
 
+Evaluate a saved checkpoint on Breast Cancer and Spambase datasets:
+
 ```bash
-# evaluate a checkpoint on Breast Cancer and Spambase datasets
 python eval.py --checkpoint-dir checkpoint
 ```
+
+## References
+
+- Alexander Pfefferle, Johannes Hog, Lennart Purucker, Frank Hutter. *nanoTabPFN: A Lightweight and Educational Reimplementation of TabPFN*. arXiv:2511.03634, 2025. https://arxiv.org/abs/2511.03634
+- Official nanoTabPFN repository: https://github.com/automl/nanoTabPFN
