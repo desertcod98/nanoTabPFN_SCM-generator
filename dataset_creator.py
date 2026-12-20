@@ -19,18 +19,25 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = 2):
     # 3) generate dataset passing Gaussian noise in the roots
     # 4) sample X and y in the units
     # 5) discretize y by choosing some splits to assign to each class
-    dag = generate_DAG_with_GNR(n_features, y_dim)
-    functions = generate_compute_functions(dag)
-    full_dataset = generate_dataset(dag, functions, n_rows)
-    indices = random.sample(range(len(dag)), n_features + y_dim)
-    y_indices = indices[:y_dim]
-    x_indices = indices[y_dim:]
+    
+    X_all = torch.empty((n_datasets, n_rows, n_features), dtype=torch.float32)
+    y_all = torch.empty((n_datasets, n_rows), dtype=torch.long)
+    for i in range(n_datasets):
+        dag = generate_DAG_with_GNR(n_features, y_dim)
+        functions = generate_compute_functions(dag)
+        full_dataset = generate_dataset(dag, functions, n_rows)
+        indices = random.sample(range(len(dag)), n_features + y_dim)
+        y_indices = indices[:y_dim]
+        x_indices = indices[y_dim:]
 
-    X = full_dataset[:, x_indices]
-    y = full_dataset[:, y_indices]
+        X = full_dataset[:, x_indices]
+        y = full_dataset[:, y_indices]
 
-    # TODO handle degenerate y (discretize_y returns None)
-    y_discretized = discretize_y(y, n_classes)
+        # TODO handle degenerate y (discretize_y returns None)
+        y_discretized = discretize_y(y, n_classes)
+        X_all[i, :, :] = X
+        y_all[i, :, :] = y_discretized
+    return (X_all, y_all)
 
 # instead of discretizing 1 node, we use y_dim many nodes, to allow 
 # classes to not be linearly related (if we have 3 classes A, B and C
