@@ -74,14 +74,17 @@ def discretize_y(y: torch.Tensor, n_classes):
     return distances.argmin(dim=1)
     
 
-def generate_dataset(dag, functions, n_rows, root_noise_std=1):
-    dataset = torch.empty((n_rows, len(dag)))
+def generate_dataset(dag, functions, n_rows, root_noise_std=1, noise_std=0.1):
+    dataset = torch.randn((n_rows, len(dag)))
     for node_idx, node_parents in enumerate(dag):
         if not node_parents:
-            dataset[:, node_idx] = torch.randn(n_rows) * root_noise_std
+            if root_noise_std != 1:
+                dataset[:, node_idx] *= root_noise_std
         else:
             out = functions[node_idx](dataset[:, list(node_parents)])
-            dataset[:, node_idx] = (out - out.mean()) / out.std().clamp(min=1e-8)
+            out.add_(dataset[:, node_idx], alpha=noise_std)
+            std, mean = torch.std_mean(out)
+            dataset[:, node_idx] = out.sub_(mean).div_(std.clamp_(min=1e-8))
     return dataset
 
 
@@ -100,7 +103,7 @@ def make_mini_mlp(n_in):
 FUNCTIONS = (
     make_mini_mlp,
 )
-def generate_compute_functions(dag, noise_std=0.1):
+def generate_compute_functions(dag):
     functions = [None] * len(dag)
     for i, parents in enumerate(dag):
 
@@ -108,10 +111,7 @@ def generate_compute_functions(dag, noise_std=0.1):
         if not parents:
             continue
         # n of inputs is n of parents
-        f = random.choice(FUNCTIONS)(len(dag[i]))
-
-        # add noise to all the outputs
-        functions[i] = lambda x, f=f: f(x) + torch.randn(x.shape[0]) * noise_std
+        functions[i] = random.choice(FUNCTIONS)(len(parents))
     return functions
 
 def generate_DAG_with_GNR(
