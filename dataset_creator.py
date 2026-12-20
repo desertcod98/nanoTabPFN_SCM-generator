@@ -11,6 +11,7 @@ ACTIVATIONS = (
 
 # y_dim is the number of DAG nodes that are used to divide their data into classes
 # (look in discretize_y)
+@torch.no_grad() # as we use Linear at some point, torch autograd will pointlessly keep the grad in memory
 def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = 2):
     # 1) sample a directed acyclic graph (DAG) using Growing Network with Redirection with K parents
     # 2) for each unit in the graph sample a compute function (mini-MLP, decisiontree, etc) 
