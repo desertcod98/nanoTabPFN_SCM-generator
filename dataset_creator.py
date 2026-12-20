@@ -1,6 +1,6 @@
 import torch
 import random
-from distributions import log_uniform_int
+from distributions import log_uniform_int, geometric, bernoulli
 
 ACTIVATIONS = (
     lambda x: x,  # identity
@@ -126,10 +126,6 @@ def generate_DAG_with_GNR(
 
     parents = [set() for _ in range(n_nodes)]
 
-    # the 0 node is a parent by default, so we subtract 1
-    n_parents_dist = torch.distributions.Geometric(probs=p_geometric_parent) 
-    redirect_dist = torch.distributions.Bernoulli(probs=p_redirect)
-
     # we sample a p_root for this dataset that determines on average how many roots we have
     p_root = random.uniform(p_root_min, p_root_max)
 
@@ -139,13 +135,12 @@ def generate_DAG_with_GNR(
             continue
 
         # we do min as a node can only have parents in the previous ones
-        n_parents = min(int(n_parents_dist.sample().item()) + 1, i)
+        n_parents = min(geometric(p_geometric_parent), i)
         candidates = random.sample(range(i), n_parents)
 
         parents_set = set()
         for parent in candidates:
-            redirect = redirect_dist.sample().item() == 1
-            if redirect and parents[parent]:
+            if bernoulli(p_redirect) and parents[parent]:
                 # cast to list as choice does not work on sets
                 new_parent = random.choice(list(parents[parent]))
                 parents_set.add(new_parent)
