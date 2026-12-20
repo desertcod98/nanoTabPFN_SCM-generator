@@ -80,7 +80,6 @@ def train(
             logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
 
             # reshape to make the two tensors comparable
-            # TODO URGENT num_classes is variable when generating online! FIX!
             loss = criterion(logits.reshape(-1, num_classes), yb[:, pos:].long().reshape(-1))
             loss.backward()
 
