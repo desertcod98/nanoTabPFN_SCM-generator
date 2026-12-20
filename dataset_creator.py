@@ -81,7 +81,8 @@ def generate_dataset(dag, functions, n_rows, root_noise_std=1):
         if not node_parents:
             dataset[:, node_idx] = torch.randn(n_rows) * root_noise_std
         else:
-            dataset[:, node_idx] = functions[node_idx](dataset[:, list(node_parents)])
+            out = functions[node_idx](dataset[:, list(node_parents)])
+            dataset[:, node_idx] = (out - out.mean()) / out.std().clamp(min=1e-8)
     return dataset
 
 
