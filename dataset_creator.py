@@ -119,8 +119,7 @@ def make_random_decision_tree(n_in):
         heap_tree[:n_splits] = torch.median(values_to_median, dim=1).values
 
         # now put random values in leaves
-        first_leaf_idx = n_splits
-        heap_tree[first_leaf_idx:len(heap_tree)] = torch.rand(len(heap_tree) - first_leaf_idx)
+        heap_tree[n_splits:] = torch.rand(n_nodes - n_splits)
 
         # the heap tree is ready. evaluate the inputs on it:
         # each element in index i represents in which node of the tree the i-th row is
