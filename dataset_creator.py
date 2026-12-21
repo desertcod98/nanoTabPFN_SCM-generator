@@ -142,6 +142,7 @@ def make_random_decision_tree(n_in):
     
 FUNCTIONS = (
     make_mini_mlp,
+    make_random_decision_tree
 )
 def generate_compute_functions(dag):
     functions = [None] * len(dag)
