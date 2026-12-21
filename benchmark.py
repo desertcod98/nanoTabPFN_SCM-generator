@@ -10,6 +10,7 @@ Usage:
   python benchmark.py openml runs/<run>/best.pt      # specific checkpoint
   python benchmark.py openml --baselines-only        # only compute/show baselines
   python benchmark.py openml --numeric-only          # only purely numeric datasets
+  python benchmark.py openml --numeric-only --with-tabpfn v2  # also benchmark & cache TabPFN v2
   python benchmark.py openml --numeric-only --no-baselines  # NanoTabPFN only (fast)
   python benchmark.py openml --max-rows 2000         # raise row cap (e.g. on GPU)
   python benchmark.py prior                          # latest checkpoint on prior
@@ -453,6 +454,56 @@ def eval_live(model, device, max_classes=10, n_folds=3, max_rows=1000, seed=0):
     return mean_acc, mean_auc, mean_ll
 
 
+def make_tabpfn_baseline(version="v2"):
+    """Return (label, lazy_factory) for official TabPFNClassifier (instantiated once)."""
+    v = version.lower().strip()
+    label = "TabPFN" if v in ("latest", "default") else f"TabPFN-{v}"
+    holder = {}
+
+    def get_clf():
+        if "clf" not in holder:
+            try:
+                from tabpfn import TabPFNClassifier
+            except ModuleNotFoundError as e:
+                if e.name == "tabpfn":
+                    raise SystemExit("tabpfn not installed. Run: pip install tabpfn")
+                raise
+
+            if v in ("latest", "default"):
+                holder["clf"] = TabPFNClassifier()
+            elif hasattr(TabPFNClassifier, "create_default_for_version"):
+                from tabpfn.constants import ModelVersion
+                vmap = {
+                    "v2": "V2",
+                    "v2.5": "V2_5",
+                    "v2_5": "V2_5",
+                    "v2.6": "V2_6",
+                    "v2_6": "V2_6",
+                    "v3": "V3",
+                    "v3.5": "V3_5",
+                    "v3_5": "V3_5",
+                    "v3.5_fast": "V3_5_FAST",
+                }
+                attr = vmap.get(v, v.upper().replace(".", "_"))
+                if not hasattr(ModelVersion, attr):
+                    avail = [a for a in dir(ModelVersion) if a.startswith("V")]
+                    raise SystemExit(
+                        f"Unknown TabPFN version '{version}'. Available: {avail}"
+                    )
+                holder["clf"] = TabPFNClassifier.create_default_for_version(
+                    getattr(ModelVersion, attr)
+                )
+            elif v == "v2":
+                holder["clf"] = TabPFNClassifier()
+            else:
+                raise SystemExit(
+                    f"Installed tabpfn does not support selecting version '{version}'."
+                )
+        return holder["clf"]
+
+    return label, get_clf
+
+
 def run_openml(args):
     if args.baselines_only and args.no_baselines:
         raise SystemExit("Cannot use both --baselines-only and --no-baselines.")
@@ -462,6 +513,9 @@ def run_openml(args):
         dataset_ids += OPENML_CC18_MIXED
 
     baselines = {} if args.no_baselines else make_baselines(args.seed)
+    if args.with_tabpfn and not args.no_baselines:
+        tpfn_label, tpfn_fn = make_tabpfn_baseline(args.with_tabpfn)
+        baselines[tpfn_label] = tpfn_fn
     cache_path = CACHE_DIR / f"openml_cc18_f{args.folds}_r{args.max_rows}_s{args.seed}.json"
     cache = {} if args.refresh else load_cache(cache_path)
     cache.setdefault("meta", {})
@@ -537,7 +591,23 @@ def run_openml(args):
     if skipped:
         print(f"\nSkipped {skipped} datasets with >{pfn_clf.max_classes} classes.")
 
-    model_order = list(baselines.keys()) + (["NanoTabPFN"] if pfn_clf is not None else [])
+    # Auto-include any previously cached TabPFN columns if present on all evaluated datasets
+    extra_cached = []
+    if not args.no_baselines and eval_ids:
+        all_cached_keys = sorted(
+            {k for d in eval_ids for k in cache["scores"].get(str(d), {})}
+        )
+        for k in all_cached_keys:
+            if k not in baselines and all(k in cache["scores"].get(str(d), {}) for d in eval_ids):
+                extra_cached.append(k)
+                for d in eval_ids:
+                    results[d][k] = cache["scores"][str(d)][k]
+
+    model_order = (
+        list(baselines.keys())
+        + extra_cached
+        + (["NanoTabPFN"] if pfn_clf is not None else [])
+    )
     print_openml_summary(eval_ids, meta, results, model_order)
     print(f"\nDone in {time.perf_counter() - t0:.1f}s (baseline cache: {cache_path})")
 
@@ -741,6 +811,14 @@ def main():
     p_oml.add_argument("--runs-dir", default="runs")
     p_oml.add_argument("--baselines-only", action="store_true", help="Only compute/display cached baselines")
     p_oml.add_argument("--no-baselines", action="store_true", help="Run NanoTabPFN only (skip baselines)")
+    p_oml.add_argument(
+        "--with-tabpfn",
+        nargs="?",
+        const="v2",
+        default=None,
+        metavar="VER",
+        help="Include official TabPFNClassifier baseline and cache it (default: v2; e.g. v2, v2.5, v3, latest)",
+    )
     p_oml.add_argument("--numeric-only", action="store_true", help="Only the 19 purely numeric CC18 datasets")
     p_oml.add_argument("--folds", type=int, default=5)
     p_oml.add_argument("--max-rows", type=int, default=1000, help="Stratified row cap per dataset (0 = no cap)")
