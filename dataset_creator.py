@@ -197,7 +197,7 @@ def generate_DAG_with_GNR(
         ):
     # y_dim is the number of y columns
     min_n_nodes = n_features + y_dim
-    n_nodes = random.randint(min_n_nodes, max_nodes_factor * min_n_nodes)
+    n_nodes = random.randint(min_n_nodes, math.floor(max_nodes_factor * min_n_nodes))
 
     parents = [set() for _ in range(n_nodes)]
 
