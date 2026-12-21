@@ -4,7 +4,7 @@ Working implementation of the NanoTabPFN architecture ([paper](https://arxiv.org
 
 The whole model is implemented by hand in `model.py`, including both feature/datapoint multi-head attention and LayerNorm. PyTorch's native `scaled_dot_product_attention` and `nn.LayerNorm` are enabled by default for speed, and you can switch to the manual versions by passing `self_implemented=True` to `NanoTabPFN`.
 
-The only part of the codebase written with AI assistance is the stat tracking during training.
+The only parts of the codebase written with AI assistance are the training statistics tracking and benchmarking.py.
 
 ## SCM dataset generation
 
