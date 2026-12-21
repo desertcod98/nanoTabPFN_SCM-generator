@@ -3,23 +3,49 @@ import torch
 import random
 from distributions import log_uniform_int, geometric, bernoulli, sample_3_distinct
 
+
+def identity(x):
+    return x
+
+
 ACTIVATIONS = (
-    lambda x: x,  # identity
+    identity,
     torch.tanh,
     torch.relu,
     torch.sigmoid,
-    torch.sin
+    torch.sin,
 )
 
+# dataset
+N_FEATURES_RANGE = (2, 20)
+N_ROWS_RANGE = (80, 256)
+Y_DIM = 2
+
+# noise
+ROOT_NOISE_STD = 1
+NOISE_STD = 0.1
+
+# compute functions
+MLP_HIDDEN_FACTOR = 2
+TREE_MAX_DEPTH = 3
+
+# DAG
+MAX_NODES_FACTOR = 4
+P_REDIRECT = 0.3
+P_GEOMETRIC_PARENT = 0.5
+P_ROOT_MIN = 0.05
+P_ROOT_MAX = 0.35
+
+
 def sample_batch(batch_size, max_classes):
-    n_features = log_uniform_int(2, 20)
-    n_rows = log_uniform_int(80, 256) # TODO make this a power of 2/4/8/16/32/64
+    n_features = log_uniform_int(*N_FEATURES_RANGE)
+    n_rows = log_uniform_int(*N_ROWS_RANGE) # TODO make this a power of 2/4/8/16/32/64
     n_classes = log_uniform_int(2, max_classes)
     return generate_datasets(batch_size, n_rows, n_features, n_classes)
 
 # y_dim is the number of DAG nodes that are used to divide their data into classes
 # (look in discretize_y)
-def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = 2):
+def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = Y_DIM):
     # 1) sample a directed acyclic graph (DAG) using Growing Network with Redirection with K parents
     # 2) for each unit in the graph sample a compute function (mini-MLP, decisiontree, etc) 
     #    which also takes Gaussian noise in the calculation input
@@ -74,7 +100,7 @@ def discretize_y(y: torch.Tensor, n_classes):
     return distances.argmin(dim=1)
     
 
-def generate_dataset(dag, functions, n_rows, root_noise_std=1, noise_std=0.1):
+def generate_dataset(dag, functions, n_rows, root_noise_std=ROOT_NOISE_STD, noise_std=NOISE_STD):
     dataset = torch.randn((n_rows, len(dag)))
     for node_idx, node_parents in enumerate(dag):
         if not node_parents:
@@ -91,7 +117,7 @@ def generate_dataset(dag, functions, n_rows, root_noise_std=1, noise_std=0.1):
 # TODO fixed constant of hidden dimension! to be changed in the future!!
 def make_mini_mlp(n_in):
     act = random.choice(ACTIVATIONS)
-    hidden_dim = n_in * 2
+    hidden_dim = n_in * MLP_HIDDEN_FACTOR
     b1 = 1.0 / math.sqrt(n_in)
     b2 = 1.0 / math.sqrt(hidden_dim)
     w1 = torch.empty(n_in, hidden_dim).uniform_(-b1, b1)
@@ -102,7 +128,7 @@ def make_mini_mlp(n_in):
 
 def make_random_decision_tree(n_in):
     # TODO tweak max tree depth
-    depth = random.randint(1, min(n_in, 3))
+    depth = random.randint(1, min(n_in, TREE_MAX_DEPTH))
     n_nodes = 2**(depth + 1) - 1
     n_splits = 2**depth - 1
     heap_tree = torch.empty(n_nodes)
@@ -158,11 +184,11 @@ def generate_compute_functions(dag):
 def generate_DAG_with_GNR(
         n_features,
         y_dim,
-        max_nodes_factor = 4, 
-        p_redirect = 0.3, 
-        p_geometric_parent = 0.5, 
-        p_root_min = 0.05, 
-        p_root_max = 0.35
+        max_nodes_factor = MAX_NODES_FACTOR, 
+        p_redirect = P_REDIRECT, 
+        p_geometric_parent = P_GEOMETRIC_PARENT, 
+        p_root_min = P_ROOT_MIN, 
+        p_root_max = P_ROOT_MAX
         ):
     # y_dim is the number of y columns
     min_n_nodes = n_features + y_dim
@@ -192,3 +218,23 @@ def generate_DAG_with_GNR(
                 parents_set.add(parent)
         parents[i] = parents_set
     return parents
+
+
+def get_prior_config(max_classes):
+    return {
+        "functions": [fn.__name__ for fn in FUNCTIONS],
+        "activations": [fn.__name__ for fn in ACTIVATIONS],
+        "n_features_range": list(N_FEATURES_RANGE),
+        "n_rows_range": list(N_ROWS_RANGE),
+        "n_classes_range": [2, max_classes],
+        "y_dim": Y_DIM,
+        "root_noise_std": ROOT_NOISE_STD,
+        "noise_std": NOISE_STD,
+        "mlp_hidden_factor": MLP_HIDDEN_FACTOR,
+        "tree_max_depth": TREE_MAX_DEPTH,
+        "max_nodes_factor": MAX_NODES_FACTOR,
+        "p_redirect": P_REDIRECT,
+        "p_geometric_parent": P_GEOMETRIC_PARENT,
+        "p_root_min": P_ROOT_MIN,
+        "p_root_max": P_ROOT_MAX,
+    }
