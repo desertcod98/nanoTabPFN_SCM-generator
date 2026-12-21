@@ -23,7 +23,7 @@ Y_DIM = 2
 
 # noise
 ROOT_NOISE_STD = 1
-NOISE_STD = 0.01
+NOISE_STD = 0.07
 
 # compute functions
 MLP_HIDDEN_FACTOR = 2
