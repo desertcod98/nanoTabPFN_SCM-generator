@@ -15,33 +15,49 @@ import dataset_creator
 import dataset_stream
 
 
-def save_weights(model, optimizer, config, train_config, path):
+def save_weights(model, optimizer, config, train_config, path, meta=None):
     model.eval()
     optimizer.eval()
-    torch.save({
+    payload = {
         "config": config,
         "train_config": train_config,
         "state_dict": model.state_dict(),
-    }, path)
+    }
+    if meta is not None:
+        payload["meta"] = meta
+    torch.save(payload, path)
     print(f"Saved weights to {path}")
 
 
 def checkpoint_and_eval(
-    model, optimizer, model_config, train_config, device, last_path, best_path, best_auc, best_is_last
+    model, optimizer, model_config, train_config, device, gpu_name, use_bf16,
+    tracker, last_path, best_path, best_auc, best_is_last
 ):
     model.eval()
     optimizer.eval()
     acc, auc, logloss = eval_live(model, device, max_classes=model_config["num_classes"])
+    meta = {
+        "step": tracker.step,
+        "total_datasets": tracker.total_datasets,
+        "elapsed_sec": round(tracker.elapsed, 1),
+        "device": str(device),
+        "gpu": gpu_name,
+        "bf16": use_bf16,
+        "train_loss": tracker.current_loss,
+        "eval_auc": auc,
+        "eval_logloss": logloss,
+        "eval_acc": acc,
+    }
     if auc > best_auc:
         best_auc = auc
-        save_weights(model, optimizer, model_config, train_config, last_path)
+        save_weights(model, optimizer, model_config, train_config, last_path, meta=meta)
         best_path.unlink(missing_ok=True)
         best_is_last = True
     else:
         if best_is_last and last_path.exists():
             last_path.replace(best_path)
             best_is_last = False
-        save_weights(model, optimizer, model_config, train_config, last_path)
+        save_weights(model, optimizer, model_config, train_config, last_path, meta=meta)
     return best_auc, best_is_last, acc, auc, logloss
 
 
@@ -71,9 +87,10 @@ def train(
     data_source=None,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu"
     # check if device supports native bf16
     use_bf16 = device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8
-    print(f"Using device: {device} (bf16 autocast: {use_bf16})")
+    print(f"Using device: {device} ({gpu_name}, bf16 autocast: {use_bf16})")
 
     num_classes = model_config["num_classes"]
     eval_pos = train_config["eval_pos"]
@@ -102,7 +119,13 @@ def train(
             "model": {"class": type(model).__name__, "num_params": n_params, **model_config},
             "optimizer": {"class": type(optimizer).__name__, **optimizer.defaults},
             "criterion": type(criterion).__name__,
-            "train": {**train_config, "grad_clip": 1.0, "device": str(device), "bf16": use_bf16},
+            "train": {
+                **train_config,
+                "grad_clip": 1.0,
+                "device": str(device),
+                "gpu": gpu_name,
+                "bf16": use_bf16,
+            },
             "data": data_source,
         },
     )
@@ -140,6 +163,9 @@ def train(
                     model_config,
                     train_config,
                     device,
+                    gpu_name,
+                    use_bf16,
+                    tracker,
                     last_path,
                     best_path,
                     best_auc,
@@ -160,6 +186,9 @@ def train(
                 model_config,
                 train_config,
                 device,
+                gpu_name,
+                use_bf16,
+                tracker,
                 last_path,
                 best_path,
                 best_auc,

@@ -145,6 +145,19 @@ def load_nanotabpfn(weights_path):
     model = NanoTabPFN(**cfg).to(device)
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
+    meta = ckpt.get("meta")
+    if meta:
+        parts = [
+            f"step={meta['step']}",
+            f"{meta['total_datasets'] / 1e6:.2f}M ds",
+            f"{meta['elapsed_sec'] / 60:.1f}m",
+            meta.get("gpu", meta.get("device", "?")),
+        ]
+        if meta.get("train_loss") is not None:
+            parts.append(f"train_loss={meta['train_loss']:.4f}")
+        if meta.get("eval_auc") is not None:
+            parts.append(f"live_auc={meta['eval_auc']:.4f}")
+        print(f"Checkpoint meta: {' | '.join(parts)}")
     return NanoTabPFNClassifier(model, device, max_classes=cfg["num_classes"]), device
 
 

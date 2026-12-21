@@ -86,6 +86,7 @@ class RunTracker:
 
         self.step = 0
         self.total_datasets = 0
+        self.last_loss = None
         self._start_time = time.monotonic()
         self._t_iter = time.perf_counter()
         self._wait_sec = 0.0
@@ -98,6 +99,12 @@ class RunTracker:
     @property
     def elapsed(self) -> float:
         return time.monotonic() - self._start_time
+
+    @property
+    def current_loss(self):
+        if self._window.count > 0 and "loss" in self._window.meters:
+            return self._window.meters["loss"].avg
+        return self.last_loss
 
     def iterate(self, dataloader):
         self._pbar = tqdm(dataloader, desc="Training", unit="step")
@@ -124,6 +131,7 @@ class RunTracker:
     def flush(self, close_pbar=False):
         if self._window.count > 0:
             avg_loss = self._window.meters["loss"].avg
+            self.last_loss = avg_loss
             avg_grad = self._window.meters["grad_norm"].avg
             wall_sec = max(self._window.meters["wall_sec"].sum, 1e-9)
             wait_pct = (self._window.meters["wait_sec"].sum / wall_sec) * 100.0
