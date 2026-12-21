@@ -144,6 +144,7 @@ def train(
         model.parameters(),
         lr=train_config["lr"],
         weight_decay=train_config["weight_decay"],
+        warmup_steps=300
     )
     criterion = nn.CrossEntropyLoss()
 
