@@ -54,10 +54,14 @@ def eval_spambase(model, device, train_size=1000, test_size=1000):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint-dir", type=str, default="checkpoint")
+    parser.add_argument("--runs-dir", type=str, default="runs")
     args = parser.parse_args()
 
-    files = sorted(Path(args.checkpoint_dir).glob("*.pt"))
+    files = sorted(Path(args.runs_dir).rglob("*.pt"))
+    if not files:
+        print(f"No checkpoints found in '{args.runs_dir}'.")
+        raise SystemExit(1)
+
     for i, f in enumerate(files):
         print(f"{i}: {f}")
     choice = input("File [last]: ")
