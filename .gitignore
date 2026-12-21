@@ -1,6 +1,8 @@
 /.vscode
 /runs
+/bench_cache
 
 300k_150x5_2.h5
+profile_online.py
 
 *.pyc
