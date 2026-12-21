@@ -55,7 +55,8 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = Y_DIM):
     
     X_all = torch.empty((n_datasets, n_rows, n_features), dtype=torch.float32)
     y_all = torch.empty((n_datasets, n_rows), dtype=torch.long)
-    for i in range(n_datasets):
+    i = 0
+    while i < n_datasets:
         dag = generate_DAG_with_GNR(n_features, y_dim)
         functions = generate_compute_functions(dag)
         full_dataset = generate_dataset(dag, functions, n_rows)
@@ -66,10 +67,13 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = Y_DIM):
         X = full_dataset[:, x_indices]
         y = full_dataset[:, y_indices]
 
-        # TODO handle degenerate y (discretize_y returns None)
         y_discretized = discretize_y(y, n_classes)
+        # TODO we waste computation like this, is there a better way?
+        if y_discretized is None:
+            continue
         X_all[i, :, :] = X
         y_all[i, :] = y_discretized
+        i += 1
     return (X_all, y_all)
 
 # instead of discretizing 1 node, we use y_dim many nodes, to allow 
