@@ -123,8 +123,8 @@ def make_random_decision_tree(n_in):
 
         # the heap tree is ready. evaluate the inputs on it:
         # each element in index i represents in which node of the tree the i-th row is
-        current_rows_idx = torch.zeros(x.shape[0], dtype=torch.long)
-        for level in range(depth):
+        current_rows_to_nodes_idx = torch.zeros(x.shape[0], dtype=torch.long)
+        for _ in range(depth):
             # x (n_rows, n_feat)
             # feat_to_split_idx (n_splits,)
             # heap_tree (n_nodes,) = (n_splits + n_leaves,)
