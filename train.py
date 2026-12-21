@@ -178,10 +178,14 @@ if __name__ == "__main__":
     data_group.add_argument("--dataset-path", type=str, default="300k_150x5_2.h5")
     parser.add_argument("--runs-dir", type=str, default="runs")
     parser.add_argument("--run-name", type=str, default=None)
+    parser.add_argument("--max-time-sec", type=float, default=None)
     args = parser.parse_args()
 
     with open(args.config, "rb") as f:
         cfg = tomllib.load(f)
+
+    if args.max_time_sec is not None:
+        cfg["train"]["max_time_sec"] = args.max_time_sec
 
     batch_size = cfg["train"]["batch_size"]
     if args.online:
