@@ -4,6 +4,8 @@ Working implementation of the NanoTabPFN architecture ([paper](https://arxiv.org
 
 The whole model is implemented by hand in `model.py`, including both feature/datapoint multi-head attention and LayerNorm. PyTorch's native `scaled_dot_product_attention` and `nn.LayerNorm` are enabled by default for speed, and you can switch to the manual versions by passing `self_implemented=True` to `NanoTabPFN`.
 
+The only part of the codebase written with AI assistance is the stat tracking during training.
+
 ## SCM dataset generation
 
 Training works either with a pre-generated `.h5` dataset (`dataset_loader.py`) or online via multi-worker streaming (`dataset_stream.py`).
@@ -17,7 +19,7 @@ How each synthetic dataset is generated (`dataset_creator.py`):
 
 ## Training & results
 
-Training (`train.py`) reads hyperparameters from `train_config.toml` and uses `AdamWScheduleFree`, gradient clipping, and automatic `bfloat16` autocast when supported. Checkpoints (`_last.pt` and `_best.pt` by Spambase ROC-AUC) are saved periodically.
+Training (`train.py`) reads hyperparameters from `train_config.toml` and uses `AdamWScheduleFree`, gradient clipping, and automatic `bfloat16` autocast when supported. Each run writes to its own directory under `runs/<timestamp>[_<run-name>]/` containing `config.json`, TensorBoard event logs, and `last.pt` / `best.pt` (by Spambase ROC-AUC).
 
 A 1-hour online run on a Colab L4 with `d_model=192`, `d_k=32`, `mlp_width=384`, `num_blocks=6`, `num_classes=10`, `batch_size=32`, `lr=5e-4`, 2.74M params, bf16:
 - ~21.9k steps (~0.70M synthetic datasets, ~170-200 datasets/s)
@@ -33,20 +35,26 @@ Install dependencies and run online training:
 
 ```bash
 pip install -r requirements.txt
-python train.py --online
+python train.py --online --run-name baseline
+```
+
+Monitor training curves and compare runs with TensorBoard:
+
+```bash
+tensorboard --logdir runs
 ```
 
 For offline training, download the original nanoTabPFN prior data dump from [Figshare](https://figshare.com/s/63fc1ada93e42e388e63):
 
 ```bash
-curl -L -o 300k_150x5_2.h5 "https://ndownloader.figshare.com/files/58932628?private_link=63fc1ada93e42e388e63"
+curl -L -o 300k_150x5_2.h5 "[https://ndownloader.figshare.com/files/58932628?private_link=63fc1ada93e42e388e63](https://ndownloader.figshare.com/files/58932628?private_link=63fc1ada93e42e388e63)"
 python train.py --dataset-path 300k_150x5_2.h5
 ```
 
 Evaluate a saved checkpoint on Breast Cancer and Spambase datasets:
 
 ```bash
-python eval.py --checkpoint-dir checkpoint
+python eval.py
 ```
 
 ## References
