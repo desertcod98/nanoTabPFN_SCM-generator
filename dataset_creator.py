@@ -102,7 +102,7 @@ def make_mini_mlp(n_in):
 
 def make_random_decision_tree(n_in):
     # TODO tweak max tree depth
-    depth = min(random.randint(1, n_in), 3)
+    depth = random.randint(1, min(n_in, 3))
     n_nodes = 2**(depth + 1) - 1
     n_splits = 2**depth - 1
     heap_tree = torch.empty(n_nodes)
