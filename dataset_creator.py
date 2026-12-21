@@ -135,7 +135,7 @@ def make_random_decision_tree(n_in):
             goes_right = values >= heap_tree[current_rows_to_nodes_idx]
 
             # go to next node
-            current_rows_to_nodes_idx = current_rows_to_nodes_idx * 2 + 1 + goes_right
+            current_rows_to_nodes_idx.mul_(2).add_(1).add_(goes_right)
         return heap_tree[current_rows_to_nodes_idx]
 
     return extract_splits_and_do_decisions
