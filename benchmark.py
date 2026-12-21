@@ -10,6 +10,7 @@ Usage:
   python benchmark.py openml runs/<run>/best.pt      # specific checkpoint
   python benchmark.py openml --baselines-only        # only compute/show baselines
   python benchmark.py openml --numeric-only          # only purely numeric datasets
+  python benchmark.py openml --numeric-only --no-baselines  # NanoTabPFN only (fast)
   python benchmark.py openml --max-rows 2000         # raise row cap (e.g. on GPU)
   python benchmark.py prior                          # latest checkpoint on prior
   python benchmark.py prior --baselines-only         # diagnose prior without a model
@@ -86,6 +87,20 @@ OPENML_CC18_MIXED = [
     1480,   # ilpd
     40975,  # car
 ]
+
+# Fast, diverse purely-numeric subset used for live eval during training (train.py)
+OPENML_LIVE_NUMERIC = [
+    11,     # balance-scale (3 cls)
+    18,     # mfeat-morphological (10 cls)
+    37,     # diabetes (2 cls)
+    54,     # vehicle (4 cls)
+    1462,   # banknote-authentication (2 cls)
+    1494,   # qsar-biodeg (2 cls)
+    1510,   # wdbc (2 cls)
+    40982,  # steel-plates-fault (7 cls)
+]
+
+_LIVE_FOLDS_CACHE = {}
 
 
 # ---------------------------------------------------------------------------
@@ -379,12 +394,61 @@ def print_openml_summary(dataset_ids, meta, results, model_order):
         )
 
 
+def eval_live(model, device, max_classes=10, n_folds=3, max_rows=1000, seed=0):
+    """Fast NanoTabPFN-only eval on a numeric OpenML-CC18 subset (for train.py)."""
+    cache_key = (n_folds, max_rows, seed)
+    if cache_key not in _LIVE_FOLDS_CACHE:
+        prepared = []
+        for did in OPENML_LIVE_NUMERIC:
+            name, X, y, cat_cols = load_openml_dataset(did, max_rows, seed)
+            n_classes = int(y.max()) + 1
+            n_splits = min(n_folds, int(np.bincount(y).min()))
+            skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+            folds = []
+            for tr_idx, te_idx in skf.split(X, y):
+                X_tr, X_te = preprocess_fold(X[tr_idx], X[te_idx], cat_cols)
+                folds.append((X_tr, y[tr_idx], X_te, y[te_idx]))
+            prepared.append((did, name, n_classes, folds))
+        _LIVE_FOLDS_CACHE[cache_key] = prepared
+
+    clf = NanoTabPFNClassifier(model, device, max_classes=max_classes)
+    aucs, lls, accs = [], [], []
+    n_used = 0
+    for _, _, n_classes, folds in _LIVE_FOLDS_CACHE[cache_key]:
+        if n_classes > max_classes:
+            continue
+        n_used += 1
+        f_aucs, f_lls, f_accs = [], [], []
+        for X_tr, y_tr, X_te, y_te in folds:
+            auc, ll, acc = fit_predict_and_score(
+                lambda: clf, X_tr, y_tr, X_te, y_te, n_classes
+            )
+            f_aucs.append(auc)
+            f_lls.append(ll)
+            f_accs.append(acc)
+        aucs.append(float(np.nanmean(f_aucs)))
+        lls.append(float(np.mean(f_lls)))
+        accs.append(float(np.mean(f_accs)))
+
+    mean_auc = float(np.mean(aucs))
+    mean_ll = float(np.mean(lls))
+    mean_acc = float(np.mean(accs))
+    print(
+        f"OpenML live ({n_used} numeric) | "
+        f"ROC-AUC: {mean_auc:.4f} | LogLoss: {mean_ll:.4f} | Acc: {mean_acc:.4f}"
+    )
+    return mean_acc, mean_auc, mean_ll
+
+
 def run_openml(args):
+    if args.baselines_only and args.no_baselines:
+        raise SystemExit("Cannot use both --baselines-only and --no-baselines.")
+
     dataset_ids = list(OPENML_CC18_NUMERIC)
     if not args.numeric_only:
         dataset_ids += OPENML_CC18_MIXED
 
-    baselines = make_baselines(args.seed)
+    baselines = {} if args.no_baselines else make_baselines(args.seed)
     cache_path = CACHE_DIR / f"openml_cc18_f{args.folds}_r{args.max_rows}_s{args.seed}.json"
     cache = {} if args.refresh else load_cache(cache_path)
     cache.setdefault("meta", {})
@@ -443,6 +507,8 @@ def run_openml(args):
                 )
             cache_dirty = True
             save_cache(cache_path, cache)
+        elif args.no_baselines:
+            print(f"{status} — running NanoTabPFN")
         else:
             print(f"{status} — baselines cached" + (", running NanoTabPFN" if pfn_clf else ""))
 
@@ -661,6 +727,7 @@ def main():
     p_oml.add_argument("checkpoint", nargs="?", default=None, help="Path to .pt checkpoint (default: latest in runs/)")
     p_oml.add_argument("--runs-dir", default="runs")
     p_oml.add_argument("--baselines-only", action="store_true", help="Only compute/display cached baselines")
+    p_oml.add_argument("--no-baselines", action="store_true", help="Run NanoTabPFN only (skip baselines)")
     p_oml.add_argument("--numeric-only", action="store_true", help="Only the 19 purely numeric CC18 datasets")
     p_oml.add_argument("--folds", type=int, default=5)
     p_oml.add_argument("--max-rows", type=int, default=1000, help="Stratified row cap per dataset (0 = no cap)")

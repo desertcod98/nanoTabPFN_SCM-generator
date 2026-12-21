@@ -19,7 +19,7 @@ How each synthetic dataset is generated (`dataset_creator.py`):
 
 ## Training & results
 
-Training (`train.py`) reads hyperparameters from `train_config.toml` and uses `AdamWScheduleFree`, gradient clipping, and automatic `bfloat16` autocast when supported. Each run writes to its own directory under `runs/<timestamp>[_<run-name>]/` containing `config.json`, TensorBoard event logs, and `last.pt` / `best.pt` (by Spambase ROC-AUC).
+Training (`train.py`) reads hyperparameters from `train_config.toml` and uses `AdamWScheduleFree`, gradient clipping, and automatic `bfloat16` autocast when supported. Each run writes to its own directory under `runs/<timestamp>[_<run-name>]/` containing `config.json`, TensorBoard event logs, and `last.pt` / `best.pt` (selected by live OpenML-CC18 numeric ROC-AUC).
 
 A 1-hour online run on a Colab L4 with `d_model=192`, `d_k=32`, `mlp_width=384`, `num_blocks=6`, `num_classes=10`, `batch_size=32`, `lr=5e-4`, 2.74M params, bf16:
 - ~21.9k steps (~0.70M synthetic datasets, ~170-200 datasets/s)
@@ -51,10 +51,11 @@ curl -L -o 300k_150x5_2.h5 "[https://ndownloader.figshare.com/files/58932628?pri
 python train.py --dataset-path 300k_150x5_2.h5
 ```
 
-Evaluate a saved checkpoint on Breast Cancer and Spambase datasets:
+Evaluate a saved checkpoint on OpenML-CC18 (or diagnose the synthetic prior):
 
 ```bash
-python eval.py
+python benchmark.py openml --numeric-only
+python benchmark.py prior
 ```
 
 ## References

@@ -7,8 +7,8 @@ import torch
 from torch import nn
 from schedulefree import AdamWScheduleFree
 
+from benchmark import eval_live
 from dataset_loader import load_dataset
-from eval import eval_spambase
 from model import NanoTabPFN
 from tracking import RunTracker
 import dataset_creator
@@ -31,7 +31,7 @@ def checkpoint_and_eval(
 ):
     model.eval()
     optimizer.eval()
-    acc, auc = eval_spambase(model, device)
+    acc, auc, logloss = eval_live(model, device, max_classes=model_config["num_classes"])
     if auc > best_auc:
         best_auc = auc
         save_weights(model, optimizer, model_config, train_config, last_path)
@@ -42,7 +42,7 @@ def checkpoint_and_eval(
             last_path.replace(best_path)
             best_is_last = False
         save_weights(model, optimizer, model_config, train_config, last_path)
-    return best_auc, best_is_last, acc, auc
+    return best_auc, best_is_last, acc, auc, logloss
 
 
 def train_step(model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16):
@@ -134,7 +134,7 @@ def train(
                     f"\n[step {step} | {tracker.elapsed / 60:.1f}m | "
                     f"{tracker.total_datasets / 1e6:.2f}M datasets]"
                 )
-                best_auc, best_is_last, acc, auc = checkpoint_and_eval(
+                best_auc, best_is_last, acc, auc, logloss = checkpoint_and_eval(
                     model,
                     optimizer,
                     model_config,
@@ -145,7 +145,7 @@ def train(
                     best_auc,
                     best_is_last,
                 )
-                tracker.log_eval(spambase_acc=acc, spambase_auc=auc)
+                tracker.log_eval(openml_acc=acc, openml_auc=auc, openml_logloss=logloss)
                 model.train()
                 optimizer.train()
                 last_save_time = time.monotonic()
@@ -154,7 +154,7 @@ def train(
     finally:
         try:
             tracker.flush(close_pbar=True)
-            best_auc, best_is_last, acc, auc = checkpoint_and_eval(
+            best_auc, best_is_last, acc, auc, logloss = checkpoint_and_eval(
                 model,
                 optimizer,
                 model_config,
@@ -165,7 +165,7 @@ def train(
                 best_auc,
                 best_is_last,
             )
-            tracker.log_eval(spambase_acc=acc, spambase_auc=auc)
+            tracker.log_eval(openml_acc=acc, openml_auc=auc, openml_logloss=logloss)
         finally:
             tracker.close()
 
