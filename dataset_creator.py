@@ -111,25 +111,12 @@ def make_random_decision_tree(n_in):
 
     def extract_splits_and_do_decisions(x):
         # for each split we sample 3 rows that will be used to do the median
+        # we do the median so at least 1 point is under and 1 is over 
+        # (if they are not duplicates)
         splits_three_rows_idx = torch.randint(0, x.shape[0], (n_splits, 3)) 
         
-        for level in range(depth):
-            first_split_idx = 2**level - 1
-            last_split_idx = 2**(level + 1) - 2
-            level_splits_three_rows_idx = splits_three_rows_idx[first_split_idx:last_split_idx+1]
-            level_feat_idx = feat_to_split_idx[first_split_idx: last_split_idx+1]
-            # level_feat_idx contains, for each split, the idx of the feature to use
-            # level_splits_three_rows_idx contains, for each split, the 3 idx of the rows to do the median of
-            # we need to take those 3 rows, then take the feature of those rows, then median
-
-            # to get values_to_median (n_level_splits, 3)
-            # we need the indices that we use to index x to be (n_level_splits, 3)
-            # level_splits_three_rows_idx is (n_level_splits, 3)
-            # level_feat_idx is (n_level_splits,), so we need to reshape and broadcast will do the rest
-
-            level_feat_idx = level_feat_idx.reshape(-1, 1)
-            values_to_median = x[level_splits_three_rows_idx, level_feat_idx]
-            heap_tree[first_split_idx:last_split_idx+1] = torch.median(values_to_median, dim=1).values
+        values_to_median = x[splits_three_rows_idx, feat_to_split_idx.unsqueeze(1)]
+        heap_tree[:n_splits] = torch.median(values_to_median, dim=1).values
 
         # now put random values in leaves
         first_leaf_idx = n_splits
