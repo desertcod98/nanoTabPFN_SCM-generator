@@ -3,31 +3,19 @@ import os
 import random
 import time
 import tomllib
-from datetime import datetime
 import torch
 from torch import nn
 from schedulefree import AdamWScheduleFree
-from tqdm import tqdm
 
 from dataset_loader import load_dataset
 from eval import eval_spambase
 from model import NanoTabPFN
+from tracking import RunTracker
+import dataset_creator
 import dataset_stream
 
 
-def get_checkpoint_paths(checkpoint_dir, save_path):
-    if save_path is None:
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"nanotabpfn_{timestamp}.pt"
-        if checkpoint_dir is not None:
-            os.makedirs(checkpoint_dir, exist_ok=True)
-            save_path = os.path.join(checkpoint_dir, filename)
-        else:
-            save_path = filename
-    return save_path.replace(".pt", "_last.pt"), save_path.replace(".pt", "_best.pt")
-
-
-def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt"):
+def save_weights(model, optimizer, config, train_config, path):
     model.eval()
     optimizer.eval()
     torch.save({
@@ -39,66 +27,22 @@ def save_weights(model, optimizer, config, train_config, path="nanotabpfn.pt"):
 
 
 def checkpoint_and_eval(
-    model, optimizer, model_config, train_config, device, last_path, best_path, best_auc
+    model, optimizer, model_config, train_config, device, last_path, best_path, best_auc, best_is_last
 ):
-    save_weights(model, optimizer, model_config, train_config, last_path)
-    _, auc = eval_spambase(model, device)
+    model.eval()
+    optimizer.eval()
+    acc, auc = eval_spambase(model, device)
     if auc > best_auc:
         best_auc = auc
-        save_weights(model, optimizer, model_config, train_config, best_path)
-    return best_auc
-
-
-def make_stats(device):
-    return {
-        "steps": 0,
-        "datasets": 0,
-        "loss_sum": torch.zeros((), device=device),
-        "grad_sum": torch.zeros((), device=device),
-        "wait_sec": 0.0,
-        "wall_sec": 0.0,
-    }
-
-
-def record_step(stats, loss, grad_norm, batch_size, wait_sec, wall_sec):
-    stats["steps"] += 1
-    stats["datasets"] += batch_size
-    stats["loss_sum"] += loss.detach()
-    stats["grad_sum"] += grad_norm.detach()
-    stats["wait_sec"] += wait_sec
-    stats["wall_sec"] += wall_sec
-
-
-def update_progress(pbar, stats, device, elapsed_sec, max_time_sec):
-    n = stats["steps"]
-    avg_loss = (stats["loss_sum"] / n).item()
-    avg_grad = (stats["grad_sum"] / n).item()
-    wait_pct = (stats["wait_sec"] / max(stats["wall_sec"], 1e-9)) * 100.0
-    ds_per_sec = stats["datasets"] / max(stats["wall_sec"], 1e-9)
-
-    postfix = {
-        "loss": f"{avg_loss:.4f}",
-        "grad": f"{avg_grad:.2f}",
-        "wait": f"{wait_pct:.0f}%",
-        "ds/s": f"{ds_per_sec:.0f}",
-    }
-    if device.type == "cuda":
-        try:
-            postfix["gpu"] = f"{torch.cuda.utilization(device)}%"
-        except Exception:
-            pass
-        vram_gb = torch.cuda.max_memory_allocated(device) / (1024 ** 3)
-        postfix["vram"] = f"{vram_gb:.1f}G"
-    if max_time_sec:
-        postfix["t"] = f"{elapsed_sec / 60:.0f}/{max_time_sec / 60:.0f}m"
-    pbar.set_postfix(postfix)
-
-    stats["steps"] = 0
-    stats["datasets"] = 0
-    stats["loss_sum"].zero_()
-    stats["grad_sum"].zero_()
-    stats["wait_sec"] = 0.0
-    stats["wall_sec"] = 0.0
+        save_weights(model, optimizer, model_config, train_config, last_path)
+        best_path.unlink(missing_ok=True)
+        best_is_last = True
+    else:
+        if best_is_last and last_path.exists():
+            last_path.replace(best_path)
+            best_is_last = False
+        save_weights(model, optimizer, model_config, train_config, last_path)
+    return best_auc, best_is_last, acc, auc
 
 
 def train_step(model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16):
@@ -122,15 +66,14 @@ def train(
     model_config,
     train_config,
     dataloader,
-    checkpoint_dir="checkpoint",
-    save_path=None,
+    runs_dir="runs",
+    run_name=None,
+    data_source=None,
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     # check if device supports native bf16
     use_bf16 = device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8
     print(f"Using device: {device} (bf16 autocast: {use_bf16})")
-
-    last_path, best_path = get_checkpoint_paths(checkpoint_dir, save_path)
 
     num_classes = model_config["num_classes"]
     eval_pos = train_config["eval_pos"]
@@ -140,6 +83,7 @@ def train(
     model = NanoTabPFN(**model_config).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"Model params: {n_params / 1e6:.2f}M")
+
     optimizer = AdamWScheduleFree(
         model.parameters(),
         lr=train_config["lr"],
@@ -148,54 +92,82 @@ def train(
     )
     criterion = nn.CrossEntropyLoss()
 
+    tracker = RunTracker(
+        runs_dir=runs_dir,
+        run_name=run_name,
+        device=device,
+        log_every=train_config.get("log_every", 50),
+        max_time_sec=max_time_sec,
+        config={
+            "model": {"class": type(model).__name__, "num_params": n_params, **model_config},
+            "optimizer": {"class": type(optimizer).__name__, **optimizer.defaults},
+            "criterion": type(criterion).__name__,
+            "train": {**train_config, "grad_clip": 1.0, "device": str(device), "bf16": use_bf16},
+            "data": data_source,
+        },
+    )
+    last_path = tracker.path("last.pt")
+    best_path = tracker.path("best.pt")
+
     model.train()
     optimizer.train()
-    train_start_time = time.monotonic()
-    last_save_time = train_start_time
+    last_save_time = time.monotonic()
     best_auc = -1.0
-    total_datasets = 0
-    log_every = 50
-    stats = make_stats(device)
-    pbar = tqdm(dataloader, desc="Training", unit="step")
+    best_is_last = False
 
     try:
-        t_iter = time.perf_counter()
-        for step, (xb, yb) in enumerate(pbar, start=1):
-            wait_sec = time.perf_counter() - t_iter
-
+        for step, (xb, yb) in tracker.iterate(dataloader):
             loss, grad_norm = train_step(
                 model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16
             )
+            tracker.record(loss, grad_norm, batch_size=xb.shape[0])
 
-            t_end = time.perf_counter()
-            record_step(stats, loss, grad_norm, xb.shape[0], wait_sec, t_end - t_iter)
-            total_datasets += xb.shape[0]
-            t_iter = t_end
-
-            elapsed = time.monotonic() - train_start_time
-            if step % log_every == 0:
-                update_progress(pbar, stats, device, elapsed, max_time_sec)
-
-            if max_time_sec and elapsed >= max_time_sec:
-                print(f"\nReached max_time_sec ({max_time_sec}s) at step {step} ({total_datasets / 1e6:.2f}M datasets).")
+            if max_time_sec and tracker.elapsed >= max_time_sec:
+                print(
+                    f"\nReached max_time_sec ({max_time_sec}s) at step {step} "
+                    f"({tracker.total_datasets / 1e6:.2f}M datasets)."
+                )
                 break
 
             if time.monotonic() - last_save_time >= save_interval_sec:
-                print(f"\n[step {step} | {elapsed / 60:.1f}m | {total_datasets / 1e6:.2f}M datasets]")
-                best_auc = checkpoint_and_eval(
-                    model, optimizer, model_config, train_config, device, last_path, best_path, best_auc
+                print(
+                    f"\n[step {step} | {tracker.elapsed / 60:.1f}m | "
+                    f"{tracker.total_datasets / 1e6:.2f}M datasets]"
                 )
+                best_auc, best_is_last, acc, auc = checkpoint_and_eval(
+                    model,
+                    optimizer,
+                    model_config,
+                    train_config,
+                    device,
+                    last_path,
+                    best_path,
+                    best_auc,
+                    best_is_last,
+                )
+                tracker.log_eval(spambase_acc=acc, spambase_auc=auc)
                 model.train()
                 optimizer.train()
                 last_save_time = time.monotonic()
-                t_iter = time.perf_counter()
     except KeyboardInterrupt:
         print("Training stopped.")
     finally:
-        pbar.close()
-        checkpoint_and_eval(
-            model, optimizer, model_config, train_config, device, last_path, best_path, best_auc
-        )
+        try:
+            tracker.flush(close_pbar=True)
+            best_auc, best_is_last, acc, auc = checkpoint_and_eval(
+                model,
+                optimizer,
+                model_config,
+                train_config,
+                device,
+                last_path,
+                best_path,
+                best_auc,
+                best_is_last,
+            )
+            tracker.log_eval(spambase_acc=acc, spambase_auc=auc)
+        finally:
+            tracker.close()
 
 
 if __name__ == "__main__":
@@ -204,7 +176,8 @@ if __name__ == "__main__":
     data_group = parser.add_mutually_exclusive_group()
     data_group.add_argument("--online", action="store_true")
     data_group.add_argument("--dataset-path", type=str, default="300k_150x5_2.h5")
-    parser.add_argument("--checkpoint-dir", type=str, default="checkpoint")
+    parser.add_argument("--runs-dir", type=str, default="runs")
+    parser.add_argument("--run-name", type=str, default=None)
     args = parser.parse_args()
 
     with open(args.config, "rb") as f:
@@ -217,7 +190,20 @@ if __name__ == "__main__":
         dataloader = dataset_stream.get_loader(
             batch_size, num_workers, max_classes=cfg["model"]["num_classes"]
         )
+        data_source = {
+            "mode": "online",
+            "num_workers": num_workers,
+            "prior": dataset_creator.get_prior_config(cfg["model"]["num_classes"]),
+        }
     else:
         dataloader = load_dataset(args.dataset_path, batch_size=batch_size)
+        data_source = {"mode": "offline", "dataset_path": args.dataset_path}
 
-    train(cfg["model"], cfg["train"], dataloader, checkpoint_dir=args.checkpoint_dir)
+    train(
+        cfg["model"],
+        cfg["train"],
+        dataloader,
+        runs_dir=args.runs_dir,
+        run_name=args.run_name,
+        data_source=data_source,
+    )
