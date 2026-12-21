@@ -1,7 +1,7 @@
 import math
 import torch
 import random
-from distributions import log_uniform_int, geometric, bernoulli
+from distributions import log_uniform_int, geometric, bernoulli, sample_3_distinct
 
 ACTIVATIONS = (
     lambda x: x,  # identity
@@ -113,7 +113,7 @@ def make_random_decision_tree(n_in):
         # for each split we sample 3 rows that will be used to do the median
         # we do the median so at least 1 point is under and 1 is over 
         # (if they are not duplicates)
-        splits_three_rows_idx = torch.randint(0, x.shape[0], (n_splits, 3)) 
+        splits_three_rows_idx = sample_3_distinct(x.shape[0], n_splits)
         
         values_to_median = x[splits_three_rows_idx, feat_to_split_idx.unsqueeze(1)]
         heap_tree[:n_splits] = torch.median(values_to_median, dim=1).values
