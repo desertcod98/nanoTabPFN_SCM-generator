@@ -23,18 +23,18 @@ Y_DIM = 2
 
 # noise
 ROOT_NOISE_STD = 1
-NOISE_STD = 0.1
+NOISE_STD = 0.01
 
 # compute functions
 MLP_HIDDEN_FACTOR = 2
-TREE_MAX_DEPTH = 3
+TREE_MAX_DEPTH = 2
 
 # DAG
-MAX_NODES_FACTOR = 4
+MAX_NODES_FACTOR = 1.2
 P_REDIRECT = 0.3
 P_GEOMETRIC_PARENT = 0.5
 P_ROOT_MIN = 0.05
-P_ROOT_MAX = 0.35
+P_ROOT_MAX = 0.10
 
 
 def sample_batch(batch_size, max_classes):
