@@ -129,13 +129,14 @@ def make_random_decision_tree(n_in):
             # feat_to_split_idx (n_splits,)
             # heap_tree (n_nodes,) = (n_splits + n_leaves,)
             # goes_right has to have (n_rows,)
-            rows_to_eval = torch.arange(x.shape[0])
-            cols_to_eval = feat_to_split_idx[current_rows_idx]
-            goes_right = (x[rows_to_eval, cols_to_eval] >= heap_tree[current_rows_idx]).long()
+            cols_to_eval = feat_to_split_idx[current_rows_to_nodes_idx]
+
+            values = torch.gather(x, dim=1, index=cols_to_eval.unsqueeze(1)).squeeze(1)
+            goes_right = values >= heap_tree[current_rows_to_nodes_idx]
 
             # go to next node
-            current_rows_idx = current_rows_idx * 2 + 1 + goes_right
-        return heap_tree[current_rows_idx]
+            current_rows_to_nodes_idx = current_rows_to_nodes_idx * 2 + 1 + goes_right
+        return heap_tree[current_rows_to_nodes_idx]
 
     return extract_splits_and_do_decisions
     
