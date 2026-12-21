@@ -64,8 +64,10 @@ if __name__ == "__main__":
 
     for i, f in enumerate(files):
         print(f"{i}: {f}")
-    choice = input("File [last]: ")
-    weights_path = files[int(choice)] if choice else files[-1]
+    latest_dir = files[-1].parent
+    default_ckpt = latest_dir / "best.pt" if (latest_dir / "best.pt").exists() else files[-1]
+    choice = input(f"File [{default_ckpt}]: ")
+    weights_path = files[int(choice)] if choice else default_ckpt
 
     model, device = load_model(weights_path)
     eval_breast_cancer(model, device)
