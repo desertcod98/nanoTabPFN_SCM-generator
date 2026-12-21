@@ -112,9 +112,10 @@ def generate_dataset(dag, functions, n_rows, root_noise_std=ROOT_NOISE_STD, nois
                 dataset[:, node_idx] *= root_noise_std
         else:
             out = functions[node_idx](dataset[:, list(node_parents)])
-            out.add_(dataset[:, node_idx], alpha=noise_std)
             std, mean = torch.std_mean(out)
-            dataset[:, node_idx] = out.sub_(mean).div_(std.clamp_(min=1e-8))
+            out.sub_(mean).div_(std.clamp_(min=1e-8))
+            out.add_(dataset[:, node_idx], alpha=noise_std)
+            dataset[:, node_idx] = out.div_(math.sqrt(1.0 + noise_std ** 2))
     return dataset
 
 
