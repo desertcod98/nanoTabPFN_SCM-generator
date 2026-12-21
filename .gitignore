@@ -1,6 +1,6 @@
 /.vscode
 /runs
-/bench_cache
+/bench_cache/prior_*.json
 
 300k_150x5_2.h5
 profile_online.py
