@@ -9,7 +9,7 @@ class NanoTabPFN(nn.Module):
         self.d_model = d_model
         self.d_k = d_k
         self.feature_encoder = FeatureEncoder(d_model)
-        self.target_encoder = TargetEncoder(d_model)
+        self.target_encoder = TargetEncoder(d_model, num_classes)
         self.blocks = nn.ModuleList([
             NanoTabPFNBlock(d_model, d_k, mlp_width, mlp_depth, self_implemented=self_implemented)
             for _ in range(num_blocks)
@@ -226,14 +226,24 @@ class FeatureEncoder(nn.Module):
         x = torch.nan_to_num(x, nan=0.0).clip(-100, 100)    
         return self.linear(x.unsqueeze(-1))
 
+# in DatapointAttention every row (train and test) attends only to the train rows, with no positional
+# encoding, so initially the only way to tell a train row from a test one is the value in the y column.
+# the NanoTabPFN paper uses a linear embedding on scalar y and fills test targets with mean(y_train):
+# for binary classification {0, 1} the mean is 0.5 so test rows are easy to recognize, while in
+# multiclass (e.g. {0, 1, 2}) the mean is 1 and collides with class 1, so in the first block the model
+# can't distinguish test rows from class-1 train rows.
+#
+# a linear embedding also puts all classes on a 1D line, so weighted averages in attention can mix
+# unrelated classes (e.g. 0.5*c0 + 0.5*c2 = c1). TargetEncoder learns a separate embedding per class
+# plus one for the special test token (idea taken from TabICL: https://github.com/soda-inria/tabicl).
 class TargetEncoder(nn.Module):
-    def __init__(self, d_model):
+    def __init__(self, d_model, num_classes):
         super().__init__()
-        self.linear = nn.Linear(1, d_model)
+        self.num_classes = num_classes
+        # rows 0..num_classes-1 embed class labels; row num_classes is the test special token
+        self.table = nn.Parameter(torch.randn(num_classes + 1, d_model))
 
     def forward(self, Y_train: torch.Tensor, Y_test_size: int) -> torch.Tensor:
-        Y_train = Y_train.float()
-        Y_train_mean = Y_train.mean(dim=1, keepdim=True)
-
-        padding = Y_train_mean.expand(-1, Y_test_size)
-        return self.linear(torch.cat([Y_train, padding], dim=1).unsqueeze(-1))
+        train_emb = self.table[Y_train.long()]
+        test_emb = self.table[self.num_classes].expand(Y_train.shape[0], Y_test_size, -1)
+        return torch.cat([train_emb, test_emb], dim=1)
