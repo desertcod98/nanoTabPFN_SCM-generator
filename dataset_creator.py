@@ -41,7 +41,17 @@ def sample_batch(batch_size, max_classes):
     n_features = log_uniform_int(*N_FEATURES_RANGE)
     n_rows = log_uniform_int(*N_ROWS_RANGE) # TODO make this a power of 2/4/8/16/32/64
     n_classes = log_uniform_int(2, max_classes)
-    return generate_datasets(batch_size, n_rows, n_features, n_classes)
+    X_all, y_all = generate_datasets(batch_size, n_rows, n_features, n_classes)
+
+    # as in TargetEncoder we choose the row of the lookup table based on the class (which for binary problems is
+    # always 0 or 1) the first rows of the lookup table recieve more gradients. to fix that we create a dictionary
+    # that maps each class label to a random one (e.g. 0->5) that is at most max_classes
+    
+    # dictionary_per_batch contains all numbers up to max_classes in a random order,
+    # there is no random permutation function that works batched in pytorch so we use this
+    dictionary_per_batch = torch.rand(batch_size, max_classes).argsort(dim=1)
+    y_all = torch.gather(dictionary_per_batch, 1, y_all)
+    return X_all, y_all
 
 # y_dim is the number of DAG nodes that are used to divide their data into classes
 # (look in discretize_y)
