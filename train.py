@@ -35,7 +35,11 @@ def checkpoint_and_eval(
 ):
     model.eval()
     optimizer.eval()
-    acc, auc, logloss = eval_live(model, device, max_classes=model_config["num_classes"])
+    try:
+        acc, auc, logloss = eval_live(model, device, max_classes=model_config["num_classes"])
+    except Exception as e:
+        print(f"Warning: live OpenML eval failed ({type(e).__name__}: {e}) — saving checkpoint anyway.")
+        acc = auc = logloss = None
     meta = {
         "step": tracker.step,
         "total_datasets": tracker.total_datasets,
@@ -48,7 +52,7 @@ def checkpoint_and_eval(
         "eval_logloss": logloss,
         "eval_acc": acc,
     }
-    if auc > best_auc:
+    if auc is not None and auc > best_auc:
         best_auc = auc
         save_weights(model, optimizer, model_config, train_config, last_path, meta=meta)
         best_path.unlink(missing_ok=True)
@@ -171,7 +175,8 @@ def train(
                     best_auc,
                     best_is_last,
                 )
-                tracker.log_eval(openml_acc=acc, openml_auc=auc, openml_logloss=logloss)
+                if auc is not None:
+                    tracker.log_eval(openml_acc=acc, openml_auc=auc, openml_logloss=logloss)
                 model.train()
                 optimizer.train()
                 last_save_time = time.monotonic()
@@ -194,7 +199,8 @@ def train(
                 best_auc,
                 best_is_last,
             )
-            tracker.log_eval(openml_acc=acc, openml_auc=auc, openml_logloss=logloss)
+            if auc is not None:
+                tracker.log_eval(openml_acc=acc, openml_auc=auc, openml_logloss=logloss)
         finally:
             tracker.close()
 

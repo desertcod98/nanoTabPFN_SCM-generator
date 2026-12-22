@@ -306,8 +306,15 @@ def save_cache(path, data):
 # Mode 1: OpenML-CC18 benchmark
 # ---------------------------------------------------------------------------
 
-def load_openml_dataset(data_id, max_rows, seed):
-    bunch = fetch_openml(data_id=data_id, as_frame=False, parser="liac-arff")
+def load_openml_dataset(data_id, max_rows, seed, n_retries=3):
+    for attempt in range(n_retries):
+        try:
+            bunch = fetch_openml(data_id=data_id, as_frame=False, parser="liac-arff")
+            break
+        except Exception:
+            if attempt == n_retries - 1:
+                raise
+            time.sleep(2 * (attempt + 1))
     name = bunch.details["name"]
     X = bunch.data
     if hasattr(X, "toarray"):
