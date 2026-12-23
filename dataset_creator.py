@@ -220,13 +220,11 @@ def generate_DAG_with_GNR(
 
     parents = [set() for _ in range(n_nodes)]
 
-    # we sample a p_root for this dataset that determines on average how many roots we have
+    # place all roots at the start (0..n_roots-1) so no isolated roots appear at the end of the DAG
     p_root = random.uniform(p_root_min, p_root_max)
+    n_roots = max(1, min(round(p_root * n_nodes), n_nodes - y_dim))
 
-    # we skip node 0 as it is always a root
-    for i in range(1, n_nodes):
-        if random.random() < p_root:
-            continue
+    for i in range(n_roots, n_nodes):
 
         # we do min as a node can only have parents in the previous ones
         n_parents = min(geometric(p_geometric_parent), i)
