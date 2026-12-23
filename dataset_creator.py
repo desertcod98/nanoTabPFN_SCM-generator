@@ -29,6 +29,12 @@ NOISE_STD = 0.07
 MLP_HIDDEN_FACTOR = 2
 TREE_MAX_DEPTH = 2
 
+# we warp 30% of the columns and the coefficient of the exponent 
+# we use exponential warping instead of Kumaraswamy (used in TabPFN v2 and TabICLv2)
+# because it is simpler to implement
+P_EXP_WARP = 0.30
+EXP_WARP_RANGE = (0.3, 1.5)
+
 # DAG
 MAX_NODES_FACTOR = 1.2
 P_REDIRECT = 0.3
@@ -72,7 +78,7 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = Y_DIM):
         full_dataset = generate_dataset(dag, functions, n_rows)
         x_indices, y_indices = sample_xy_indices(dag, n_features, y_dim)
 
-        X = full_dataset[:, x_indices]
+        X = warp_features(full_dataset[:, x_indices])
         y = full_dataset[:, y_indices]
 
         y_discretized = discretize_y(y, n_classes)
@@ -94,6 +100,20 @@ def sample_xy_indices(dag, n_features, y_dim):
     other_nodes = [node for node in range(len(dag)) if node not in y_idx]
     x_idx = random.sample(other_nodes, n_features)
     return x_idx, y_idx
+
+
+# exponential feature warping to create heavier data distribution tails
+# asymmetric tails and outliers
+def warp_features(X: torch.Tensor) -> torch.Tensor:
+    # apply exp(+-a * x) to a random subset of columns to get skewed / heavy-tailed distributions
+    X = X.clone()
+    for j in range(X.shape[1]):
+        if random.random() < P_EXP_WARP:
+            a = random.uniform(*EXP_WARP_RANGE)
+            sign = 1.0 if random.random() < 0.5 else -1.0
+            # try with -6/6 clamping TODO try other values
+            X[:, j] = torch.exp((sign * a * X[:, j]).clamp(-6.0, 6.0))
+    return X
 
 # instead of discretizing 1 node, we use y_dim many nodes, to allow 
 # classes to not be linearly related (if we have 3 classes A, B and C
