@@ -31,7 +31,7 @@ TREE_MAX_DEPTH = 2
 P_DISCRETE_ROOT = 0.15
 P_CLEAN_TREE = 0.20
 
-# we warp 30% of the columns and the coefficient of the exponent 
+# we warp 30% of the columns and the coefficient of the exponent is set between 0.3 and 1.5
 # we use exponential warping instead of Kumaraswamy (used in TabPFN v2 and TabICLv2)
 # because it is simpler to implement
 P_EXP_WARP = 0.30
