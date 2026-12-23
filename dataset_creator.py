@@ -1,7 +1,7 @@
 import math
 import torch
 import random
-from distributions import log_uniform_int, geometric, bernoulli, sample_3_distinct
+from distributions import log_uniform, log_uniform_int, geometric, bernoulli, sample_3_distinct
 
 
 def identity(x):
@@ -23,12 +23,13 @@ Y_DIM = 2
 
 # noise
 ROOT_NOISE_STD = 1
-NOISE_STD = 0.07
+NOISE_STD_RANGE = (0.05, 0.25)
 
 # compute functions
 MLP_HIDDEN_FACTOR = 2
 TREE_MAX_DEPTH = 2
 P_DISCRETE_ROOT = 0.15
+P_CLEAN_TREE = 0.20
 
 # we warp 30% of the columns and the coefficient of the exponent 
 # we use exponential warping instead of Kumaraswamy (used in TabPFN v2 and TabICLv2)
@@ -141,6 +142,12 @@ def discretize_y(y: torch.Tensor, n_classes):
 
     # we return the list of centroids that are closest to the original points
     # to create k classes
+
+def mix_noise(out: torch.Tensor, noise: torch.Tensor, noise_std: float) -> torch.Tensor:
+    std, mean = torch.std_mean(out)
+    out = (out - mean) / std.clamp(min=1e-8)
+    return (out + noise_std * noise) / math.sqrt(1.0 + noise_std ** 2)
+
 # the root of the dag is selected to contain discrete data with a probability
 # of P_DISCRETE_ROOT
 def sample_root(n_rows: int, root_noise_std: float) -> torch.Tensor:
@@ -160,11 +167,11 @@ def generate_dataset(dag, functions, n_rows, root_noise_std=ROOT_NOISE_STD):
         if not node_parents:
             dataset[:, node_idx] = sample_root(n_rows, root_noise_std)
         else:
-            out = functions[node_idx](dataset[:, list(node_parents)])
-            std, mean = torch.std_mean(out)
-            out.sub_(mean).div_(std.clamp_(min=1e-8))
-            out.add_(dataset[:, node_idx], alpha=noise_std)
-            dataset[:, node_idx] = out.div_(math.sqrt(1.0 + noise_std ** 2))
+            dataset[:, node_idx] = functions[node_idx](
+                dataset[:, list(node_parents)],
+                dataset[:, node_idx],
+                noise_std,
+            )
     return dataset
 
 
@@ -178,7 +185,7 @@ def make_mini_mlp(n_in):
     bias1 = torch.empty(hidden_dim).uniform_(-b1, b1)
     w2 = torch.empty(hidden_dim).uniform_(-b2, b2)
     bias2 = random.uniform(-b2, b2)
-    return lambda x: act(x @ w1 + bias1) @ w2 + bias2
+    return lambda x, noise, noise_std: mix_noise(act(x @ w1 + bias1) @ w2 + bias2, noise, noise_std)
 
 def make_random_decision_tree(n_in):
     # TODO tweak max tree depth
@@ -187,9 +194,10 @@ def make_random_decision_tree(n_in):
     n_splits = 2**depth - 1
     heap_tree = torch.empty(n_nodes)
     feat_to_split_idx = torch.randint(0, n_in, (n_splits,))
+    clean_discrete = random.random() < P_CLEAN_TREE
 
 
-    def extract_splits_and_do_decisions(x):
+    def extract_splits_and_do_decisions(x, noise, noise_std):
         # for each split we sample 3 rows that will be used to do the median
         # we do the median so at least 1 point is under and 1 is over 
         # (if they are not duplicates)
@@ -216,7 +224,12 @@ def make_random_decision_tree(n_in):
 
             # go to next node
             current_rows_to_nodes_idx.mul_(2).add_(1).add_(goes_right)
-        return heap_tree[current_rows_to_nodes_idx]
+        out = heap_tree[current_rows_to_nodes_idx]
+        if clean_discrete:
+            std, mean = torch.std_mean(out)
+            if std > 1e-8:
+                return (out - mean) / std
+        return mix_noise(out, noise, noise_std)
 
     return extract_splits_and_do_decisions
     
