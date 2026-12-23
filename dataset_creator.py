@@ -17,8 +17,8 @@ ACTIVATIONS = (
 )
 
 # dataset
-N_FEATURES_RANGE = (2, 20)
-N_ROWS_RANGE = (80, 256)
+N_FEATURES_RANGE = (3, 45)
+N_ROWS_RANGE = (80, 512)
 Y_DIM = 2
 
 # noise
