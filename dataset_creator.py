@@ -41,8 +41,8 @@ EXP_WARP_RANGE = (0.3, 1.5)
 MAX_NODES_FACTOR = 1.2
 P_REDIRECT = 0.3
 P_GEOMETRIC_PARENT = 0.5
-P_ROOT_MIN = 0.05
-P_ROOT_MAX = 0.10
+P_ROOT_MIN = 0.10
+P_ROOT_MAX = 0.25
 
 
 def sample_batch(batch_size, max_classes):
