@@ -153,7 +153,8 @@ def sample_root(n_rows: int, root_noise_std: float) -> torch.Tensor:
     return torch.randn(n_rows) * root_noise_std
 
 
-def generate_dataset(dag, functions, n_rows, root_noise_std=ROOT_NOISE_STD, noise_std=NOISE_STD):
+def generate_dataset(dag, functions, n_rows, root_noise_std=ROOT_NOISE_STD):
+    noise_std = log_uniform(*NOISE_STD_RANGE)
     dataset = torch.randn((n_rows, len(dag)))
     for node_idx, node_parents in enumerate(dag):
         if not node_parents:
