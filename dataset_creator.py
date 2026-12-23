@@ -28,6 +28,7 @@ NOISE_STD = 0.07
 # compute functions
 MLP_HIDDEN_FACTOR = 2
 TREE_MAX_DEPTH = 2
+P_DISCRETE_ROOT = 0.15
 
 # we warp 30% of the columns and the coefficient of the exponent 
 # we use exponential warping instead of Kumaraswamy (used in TabPFN v2 and TabICLv2)
@@ -140,15 +141,23 @@ def discretize_y(y: torch.Tensor, n_classes):
 
     # we return the list of centroids that are closest to the original points
     # to create k classes
-    return distances.argmin(dim=1)
-    
+# the root of the dag is selected to contain discrete data with a probability
+# of P_DISCRETE_ROOT
+def sample_root(n_rows: int, root_noise_std: float) -> torch.Tensor:
+    if random.random() < P_DISCRETE_ROOT:
+        # TODO maybe change maximum range of discrete values
+        n_vals = log_uniform_int(2, 20)
+        x = torch.randint(0, n_vals, (n_rows,)).float()
+        std, mean = torch.std_mean(x)
+        return (x - mean) / std.clamp(min=1e-8)
+    return torch.randn(n_rows) * root_noise_std
+
 
 def generate_dataset(dag, functions, n_rows, root_noise_std=ROOT_NOISE_STD, noise_std=NOISE_STD):
     dataset = torch.randn((n_rows, len(dag)))
     for node_idx, node_parents in enumerate(dag):
         if not node_parents:
-            if root_noise_std != 1:
-                dataset[:, node_idx] *= root_noise_std
+            dataset[:, node_idx] = sample_root(n_rows, root_noise_std)
         else:
             out = functions[node_idx](dataset[:, list(node_parents)])
             std, mean = torch.std_mean(out)
