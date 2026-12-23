@@ -654,15 +654,13 @@ def sample_prior_suite(n_datasets, max_classes, large_n, seed, eval_pos_range=(0
             dag = dataset_creator.generate_DAG_with_GNR(n_features, dataset_creator.Y_DIM)
             functions = dataset_creator.generate_compute_functions(dag)
             full = dataset_creator.generate_dataset(dag, functions, total_rows)
-            indices = random.sample(range(len(dag)), n_features + dataset_creator.Y_DIM)
-            y_idx = indices[:dataset_creator.Y_DIM]
-            x_idx = indices[dataset_creator.Y_DIM:]
+            x_idx, y_idx = dataset_creator.sample_xy_indices(dag, n_features, dataset_creator.Y_DIM)
 
             y_disc = dataset_creator.discretize_y(full[:, y_idx], n_classes)
             if y_disc is None:
                 continue
 
-            X_full = full[:, x_idx].numpy().astype(np.float32)
+            X_full = dataset_creator.warp_features(full[:, x_idx]).numpy().astype(np.float32)
             y_full = y_disc.numpy().astype(np.int64)
             pos = max(n_classes, int(n_rows * random.uniform(*eval_pos_range)))
             pos = min(pos, n_rows - 1)
