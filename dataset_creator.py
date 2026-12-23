@@ -70,9 +70,7 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = Y_DIM):
         dag = generate_DAG_with_GNR(n_features, y_dim)
         functions = generate_compute_functions(dag)
         full_dataset = generate_dataset(dag, functions, n_rows)
-        indices = random.sample(range(len(dag)), n_features + y_dim)
-        y_indices = indices[:y_dim]
-        x_indices = indices[y_dim:]
+        x_indices, y_indices = sample_xy_indices(dag, n_features, y_dim)
 
         X = full_dataset[:, x_indices]
         y = full_dataset[:, y_indices]
@@ -85,6 +83,17 @@ def generate_datasets(n_datasets, n_rows, n_features, n_classes, y_dim = Y_DIM):
         y_all[i, :] = y_discretized
         i += 1
     return (X_all, y_all)
+
+
+def sample_xy_indices(dag, n_features, y_dim):
+    # pick y only among non-roots so targets always have causes
+    non_roots = [node for node, parents in enumerate(dag) if len(parents) > 0]
+    y_idx = random.sample(non_roots, y_dim)
+
+    # pick X among all remaining nodes
+    other_nodes = [node for node in range(len(dag)) if node not in y_idx]
+    x_idx = random.sample(other_nodes, n_features)
+    return x_idx, y_idx
 
 # instead of discretizing 1 node, we use y_dim many nodes, to allow 
 # classes to not be linearly related (if we have 3 classes A, B and C
