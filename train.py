@@ -65,20 +65,25 @@ def checkpoint_and_eval(
     return best_auc, best_is_last, acc, auc, logloss
 
 
-def train_step(model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16):
+def train_step(
+    model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16,
+    accum_steps=1, do_step=True,
+):
     xb = xb.to(device, non_blocking=True)
     yb = yb.to(device, non_blocking=True)
     pos = int(xb.shape[1] * random.uniform(*eval_pos))
 
-    optimizer.zero_grad()
     with torch.amp.autocast(device.type, dtype=torch.bfloat16, enabled=use_bf16):
         logits = model(xb[:, :pos], yb[:, :pos], xb[:, pos:])
         # reshape to make the two tensors comparable
         loss = criterion(logits.reshape(-1, num_classes), yb[:, pos:].long().reshape(-1))
-    loss.backward()
+    (loss / accum_steps).backward()
 
+    if not do_step:
+        return loss, None
     grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     optimizer.step()
+    optimizer.zero_grad()
     return loss, grad_norm
 
 
@@ -98,6 +103,7 @@ def train(
 
     num_classes = model_config["num_classes"]
     eval_pos = train_config["eval_pos"]
+    grad_accum = train_config.get("grad_accum_steps", 1)
     save_interval_sec = train_config["save_interval_sec"]
     max_time_sec = train_config.get("max_time_sec")
 
@@ -144,19 +150,21 @@ def train(
 
     try:
         for step, (xb, yb) in tracker.iterate(dataloader):
+            do_step = (step % grad_accum == 0)
             loss, grad_norm = train_step(
-                model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16
+                model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16,
+                accum_steps=grad_accum, do_step=do_step,
             )
             tracker.record(loss, grad_norm, batch_size=xb.shape[0])
 
-            if max_time_sec and tracker.elapsed >= max_time_sec:
+            if do_step and max_time_sec and tracker.elapsed >= max_time_sec:
                 print(
                     f"\nReached max_time_sec ({max_time_sec}s) at step {step} "
                     f"({tracker.total_datasets / 1e6:.2f}M datasets)."
                 )
                 break
 
-            if time.monotonic() - last_save_time >= save_interval_sec:
+            if do_step and time.monotonic() - last_save_time >= save_interval_sec:
                 print(
                     f"\n[step {step} | {tracker.elapsed / 60:.1f}m | "
                     f"{tracker.total_datasets / 1e6:.2f}M datasets]"
