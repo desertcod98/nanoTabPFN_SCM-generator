@@ -21,6 +21,8 @@ class AverageMeter:
         self.count = 0
 
     def update(self, value, n=1):
+        if value is None:
+            return
         if isinstance(value, torch.Tensor):
             value = value.detach().float()
         self._sum = self._sum + value * n
