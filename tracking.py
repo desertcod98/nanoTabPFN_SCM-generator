@@ -69,6 +69,7 @@ class RunTracker:
         log_every=50,
         max_time_sec=None,
         config=None,
+        grad_accum=1,
     ):
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         run_id = f"{ts}_{run_name}" if run_name else ts
@@ -84,6 +85,7 @@ class RunTracker:
         self.device = device
         self.log_every = log_every
         self.max_time_sec = max_time_sec
+        self.grad_accum = grad_accum
         self.writer = SummaryWriter(log_dir=str(self.run_dir))
 
         self.step = 0
@@ -109,15 +111,14 @@ class RunTracker:
         return self.last_loss
 
     def iterate(self, dataloader):
-        self._pbar = tqdm(dataloader, desc="Training", unit="step")
+        self._pbar = tqdm(desc="Training", unit="step", initial=self.step)
         self._t_iter = time.perf_counter()
-        for step, batch in enumerate(self._pbar, start=1):
-            self.step = step
+        for micro_step, batch in enumerate(dataloader, start=1):
             self._wait_sec = time.perf_counter() - self._t_iter
-            yield step, batch
+            yield micro_step, batch
             self._t_iter = time.perf_counter()
 
-    def record(self, loss, grad_norm, batch_size):
+    def record(self, loss, grad_norm, batch_size, do_step=True):
         wall_sec = time.perf_counter() - self._t_iter
         self.total_datasets += batch_size
         self._window.update(
@@ -127,8 +128,12 @@ class RunTracker:
             wait_sec=self._wait_sec,
             wall_sec=wall_sec,
         )
-        if self.step % self.log_every == 0:
-            self.flush()
+        if do_step:
+            self.step += 1
+            if self._pbar is not None:
+                self._pbar.update(1)
+            if self.step % self.log_every == 0:
+                self.flush()
 
     def flush(self, close_pbar=False):
         if self._window.count > 0:
@@ -137,8 +142,14 @@ class RunTracker:
             avg_grad = self._window.meters["grad_norm"].avg
             wall_sec = max(self._window.meters["wall_sec"].sum, 1e-9)
             wait_pct = (self._window.meters["wait_sec"].sum / wall_sec) * 100.0
-            step_per_sec = self._window.count / wall_sec
+            opt_steps = self._window.meters["grad_norm"].count or (self._window.count / self.grad_accum)
+            step_per_sec = opt_steps / wall_sec
             ds_per_sec = self._window.meters["datasets"].sum / wall_sec
+            ds_str = (
+                f"{self.total_datasets / 1e6:.2f}M"
+                if self.total_datasets >= 100_000
+                else f"{self.total_datasets / 1e3:.1f}k"
+            )
 
             metrics = {
                 "train/loss": avg_loss,
@@ -149,6 +160,7 @@ class RunTracker:
                 "datasets": self.total_datasets,
             }
             postfix = {
+                "ds": ds_str,
                 "loss": f"{avg_loss:.4f}",
                 "grad": f"{avg_grad:.2f}",
                 "step/s": f"{step_per_sec:.1f}",

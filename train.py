@@ -125,6 +125,7 @@ def train(
         device=device,
         log_every=train_config.get("log_every", 50),
         max_time_sec=max_time_sec,
+        grad_accum=grad_accum,
         config={
             "model": {"class": type(model).__name__, "num_params": n_params, **model_config},
             "optimizer": {"class": type(optimizer).__name__, **optimizer.defaults},
@@ -149,24 +150,24 @@ def train(
     best_is_last = False
 
     try:
-        for step, (xb, yb) in tracker.iterate(dataloader):
-            do_step = (step % grad_accum == 0)
+        for micro_step, (xb, yb) in tracker.iterate(dataloader):
+            do_step = (micro_step % grad_accum == 0)
             loss, grad_norm = train_step(
                 model, optimizer, criterion, xb, yb, eval_pos, num_classes, device, use_bf16,
                 accum_steps=grad_accum, do_step=do_step,
             )
-            tracker.record(loss, grad_norm, batch_size=xb.shape[0])
+            tracker.record(loss, grad_norm, batch_size=xb.shape[0], do_step=do_step)
 
             if do_step and max_time_sec and tracker.elapsed >= max_time_sec:
                 print(
-                    f"\nReached max_time_sec ({max_time_sec}s) at step {step} "
+                    f"\nReached max_time_sec ({max_time_sec}s) at step {tracker.step} "
                     f"({tracker.total_datasets / 1e6:.2f}M datasets)."
                 )
                 break
 
             if do_step and time.monotonic() - last_save_time >= save_interval_sec:
                 print(
-                    f"\n[step {step} | {tracker.elapsed / 60:.1f}m | "
+                    f"\n[step {tracker.step} | {tracker.elapsed / 60:.1f}m | "
                     f"{tracker.total_datasets / 1e6:.2f}M datasets]"
                 )
                 best_auc, best_is_last, acc, auc, logloss = checkpoint_and_eval(
