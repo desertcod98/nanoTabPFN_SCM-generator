@@ -9,7 +9,9 @@ Usage:
   python benchmark.py openml                         # latest checkpoint in runs/
   python benchmark.py openml runs/<run>/best.pt      # specific checkpoint
   python benchmark.py openml --baselines-only        # only compute/show baselines
-  python benchmark.py openml --numeric-only          # only purely numeric datasets
+  python benchmark.py openml --numeric-only          # only purely numeric CC18 datasets
+  python benchmark.py openml --suite tabarena --numeric-only  # TabArena-v0.1 numeric datasets
+  python benchmark.py openml --suite tabarena        # all 33 TabArena-v0.1 classification datasets
   python benchmark.py openml --numeric-only --with-tabpfn v2  # also benchmark & cache TabPFN v2
   python benchmark.py openml --numeric-only --no-baselines  # NanoTabPFN only (fast)
   python benchmark.py openml --max-rows 2000         # raise row cap (e.g. on GPU)
@@ -30,6 +32,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 from sklearn.datasets import fetch_openml
 from sklearn.dummy import DummyClassifier
@@ -88,6 +91,51 @@ OPENML_CC18_MIXED = [
     1480,   # ilpd
     40975,  # car
 ]
+
+# TabArena-v0.1 (OpenML study 457) classification datasets with <=100 features and <=10 classes.
+TABARENA_NUMERIC = [
+    46913,  # blood-transfusion-service-center (N=748, F=4, K=2)
+    46921,  # diabetes (N=768, F=8, K=2)
+    46929,  # GiveMeSomeCredit (N=150000, F=10, K=2)
+    46930,  # hazelnut-spread-contaminant-detection (N=2400, F=30, K=2)
+    46932,  # heloc (N=10459, F=23, K=2)
+    46941,  # maternal_health_risk (N=1014, F=6, K=3)
+    46950,  # polish_companies_bankruptcy (N=5910, F=64, K=2)
+    46962,  # taiwanese_bankruptcy_prediction (N=6819, F=94, K=2)
+    46979,  # jm1 (N=10885, F=21, K=2)
+]
+
+TABARENA_MIXED = [
+    46905,  # Amazon_employee_access (N=32769, F=9, K=2)
+    46906,  # anneal (N=898, F=38, K=5)
+    46910,  # bank-marketing (N=45211, F=13, K=2)
+    46911,  # Bank_Customer_Churn (N=10000, F=10, K=2)
+    46915,  # churn (N=5000, F=19, K=2)
+    46916,  # coil2000_insurance_policies (N=9822, F=85, K=2)
+    46918,  # credit-g (N=1000, F=20, K=2)
+    46919,  # credit_card_clients_default (N=30000, F=23, K=2)
+    46920,  # customer_satisfaction_in_airline (N=129880, F=21, K=2)
+    46922,  # Diabetes130US (N=71518, F=47, K=2)
+    46924,  # E-CommereShippingData (N=10999, F=10, K=2)
+    46927,  # Fitness_Club (N=1500, F=6, K=2)
+    46935,  # HR_Analytics_Job_Change_of_Data_Scientists (N=19158, F=12, K=2)
+    46937,  # in_vehicle_coupon_recommendation (N=12684, F=24, K=2)
+    46938,  # Is-this-a-good-customer (N=1723, F=13, K=2)
+    46940,  # Marketing_Campaign (N=2240, F=25, K=2)
+    46947,  # online_shoppers_intention (N=12330, F=17, K=2)
+    46952,  # qsar-biodeg (N=1054, F=41, K=2)
+    46955,  # SDSS17 (N=78053, F=11, K=3)
+    46956,  # seismic-bumps (N=2584, F=15, K=2)
+    46958,  # splice (N=3190, F=60, K=3)
+    46960,  # students_dropout_and_academic_success (N=4424, F=36, K=3)
+    46963,  # website_phishing (N=1353, F=9, K=3)
+    46969,  # NATICUSdroid (N=7491, F=86, K=2)
+]
+
+SUITES = {
+    "cc18": ("OpenML-CC18", OPENML_CC18_NUMERIC, OPENML_CC18_MIXED),
+    "tabarena": ("TabArena-v0.1", TABARENA_NUMERIC, TABARENA_MIXED),
+}
 
 # Fast, diverse purely-numeric subset used for live eval during training (train.py)
 OPENML_LIVE_NUMERIC = [
@@ -255,7 +303,7 @@ def _to_cat_strings(col_arr):
             out[i] = "__MISSING__"
         else:
             s = str(v)
-            out[i] = "__MISSING__" if s in ("", "?", "nan", "NaN", "None") else s
+            out[i] = "__MISSING__" if s in ("", "?", "nan", "NaN", "None", "<NA>") else s
     return out
 
 
@@ -309,30 +357,29 @@ def save_cache(path, data):
 def load_openml_dataset(data_id, max_rows, seed, n_retries=3):
     for attempt in range(n_retries):
         try:
-            bunch = fetch_openml(data_id=data_id, as_frame=False, parser="liac-arff")
+            bunch = fetch_openml(data_id=data_id, as_frame=True, parser="liac-arff")
             break
         except Exception:
             if attempt == n_retries - 1:
                 raise
             time.sleep(2 * (attempt + 1))
     name = bunch.details["name"]
-    X = bunch.data
-    if hasattr(X, "toarray"):
-        X = X.toarray()
-    X = np.asarray(X)
-    y = LabelEncoder().fit_transform(np.asarray(bunch.target).astype(str))
+    df = bunch.data
+    if any(isinstance(dt, pd.SparseDtype) for dt in df.dtypes):
+        df = df.sparse.to_dense()
 
-    cat_names = set(bunch.categories.keys()) if getattr(bunch, "categories", None) else set()
-    feat_names = list(getattr(bunch, "feature_names", []))
+    cols = []
     cat_cols = set()
-    for i in range(X.shape[1]):
-        if i < len(feat_names) and feat_names[i] in cat_names:
+    for i in range(df.shape[1]):
+        s = df.iloc[:, i]
+        if pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype):
+            cols.append(s.to_numpy(dtype=np.float64, na_value=np.nan))
+        else:
             cat_cols.add(i)
-        elif X.dtype == object:
-            try:
-                np.asarray(X[:, i], dtype=np.float64)
-            except (ValueError, TypeError):
-                cat_cols.add(i)
+            cols.append(s.to_numpy(dtype=object, na_value=None))
+
+    X = np.column_stack(cols)
+    y = LabelEncoder().fit_transform(np.asarray(bunch.target).astype(str))
 
     if max_rows and len(y) > max_rows:
         X, _, y, _ = train_test_split(
@@ -361,7 +408,7 @@ def eval_openml_model(model_fn, X, y, cat_cols, n_folds, seed):
     }
 
 
-def print_openml_summary(dataset_ids, meta, results, model_order):
+def print_openml_summary(dataset_ids, meta, results, model_order, suite_label="OpenML-CC18"):
     # Compute mean rank by ROC-AUC (1 = best)
     ranks = {m: [] for m in model_order}
     for did in dataset_ids:
@@ -370,7 +417,7 @@ def print_openml_summary(dataset_ids, meta, results, model_order):
         for rank_idx, (m, _) in enumerate(scores, start=1):
             ranks[m].append(rank_idx)
 
-    print(f"\n=== OpenML-CC18 Summary ({len(dataset_ids)} datasets) ===")
+    print(f"\n=== {suite_label} Summary ({len(dataset_ids)} datasets) ===")
     header = f"{'Model':<16} {'ROC-AUC':>9} {'LogLoss':>9} {'Acc':>9} {'Rank':>7}"
     if "XGBoost" in model_order:
         header += f" {'vs XGB (W/T/L)':>16}"
@@ -515,15 +562,16 @@ def run_openml(args):
     if args.baselines_only and args.no_baselines:
         raise SystemExit("Cannot use both --baselines-only and --no-baselines.")
 
-    dataset_ids = list(OPENML_CC18_NUMERIC)
+    suite_label, numeric_ids, mixed_ids = SUITES[args.suite]
+    dataset_ids = list(numeric_ids)
     if not args.numeric_only:
-        dataset_ids += OPENML_CC18_MIXED
+        dataset_ids += mixed_ids
 
     baselines = {} if args.no_baselines else make_baselines(args.seed)
     if args.with_tabpfn and not args.no_baselines:
         tpfn_label, tpfn_fn = make_tabpfn_baseline(args.with_tabpfn)
         baselines[tpfn_label] = tpfn_fn
-    cache_path = CACHE_DIR / f"openml_cc18_f{args.folds}_r{args.max_rows}_s{args.seed}.json"
+    cache_path = CACHE_DIR / f"openml_{args.suite}_f{args.folds}_r{args.max_rows}_s{args.seed}.json"
     cache = {} if args.refresh else load_cache(cache_path)
     cache.setdefault("meta", {})
     cache.setdefault("scores", {})
@@ -615,7 +663,7 @@ def run_openml(args):
         + extra_cached
         + (["NanoTabPFN"] if pfn_clf is not None else [])
     )
-    print_openml_summary(eval_ids, meta, results, model_order)
+    print_openml_summary(eval_ids, meta, results, model_order, suite_label=suite_label)
     print(f"\nDone in {time.perf_counter() - t0:.1f}s (baseline cache: {cache_path})")
 
 
@@ -811,8 +859,9 @@ def main():
     parser = argparse.ArgumentParser(description="Benchmark NanoTabPFN on OpenML-CC18 and SCM prior.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_oml = sub.add_parser("openml", help="Benchmark on small OpenML-CC18 datasets")
+    p_oml = sub.add_parser("openml", help="Benchmark on OpenML-CC18 or TabArena-v0.1 datasets")
     p_oml.add_argument("checkpoint", nargs="?", default=None, help="Path to .pt checkpoint (default: latest in runs/)")
+    p_oml.add_argument("--suite", choices=list(SUITES.keys()), default="cc18", help="Dataset suite (default: cc18)")
     p_oml.add_argument("--runs-dir", default="runs")
     p_oml.add_argument("--baselines-only", action="store_true", help="Only compute/display cached baselines")
     p_oml.add_argument("--no-baselines", action="store_true", help="Run NanoTabPFN only (skip baselines)")
@@ -824,7 +873,7 @@ def main():
         metavar="VER",
         help="Include official TabPFNClassifier baseline and cache it (default: v2; e.g. v2, v2.5, v3, latest)",
     )
-    p_oml.add_argument("--numeric-only", action="store_true", help="Only the 19 purely numeric CC18 datasets")
+    p_oml.add_argument("--numeric-only", action="store_true", help="Only purely numeric datasets in the chosen suite")
     p_oml.add_argument("--folds", type=int, default=5)
     p_oml.add_argument("--max-rows", type=int, default=1000, help="Stratified row cap per dataset (0 = no cap)")
     p_oml.add_argument("--seed", type=int, default=0)
