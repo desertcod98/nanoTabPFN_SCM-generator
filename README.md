@@ -4,21 +4,27 @@ Working implementation of the NanoTabPFN architecture ([paper](https://arxiv.org
 
 The whole model is implemented by hand in `model.py`, including both feature/datapoint multi-head attention and LayerNorm. PyTorch's native `scaled_dot_product_attention` and `nn.LayerNorm` are enabled by default for speed, and you can switch to the manual versions by passing `self_implemented=True` to `NanoTabPFN`.
 
-**The only parts of the codebase written with AI assistance are the training statistics tracking (`tracking.py`) and `benchmark.py`.**
+The only parts of the codebase written with AI assistance are the training statistics tracking (`tracking.py`) and `benchmark.py`.
 
-## SCM dataset generation
+## Differences from standard nanoTabPFN
 
-Training works either with a pre-generated `.h5` dataset (`dataset_loader.py`) or online via multi-worker streaming (`dataset_stream.py`).
+- **Online SCM prior** (`dataset_creator.py`, `dataset_stream.py`): generates synthetic datasets on the fly via multi-worker streaming instead of relying only on the pre-generated `.h5` dump (offline `.h5` loading is still supported via `dataset_loader.py`).
+- **Lookup-table `TargetEncoder` (borrowed from TabICL)**: replaces the scalar linear projection + `mean(y_train)` test placeholder with learned per-class embeddings, a dedicated test token, and random class-slot permutation per batch so low class indices don't hog the gradients.
+- **Centroid class discretization**: uses multi-node (2 as of now) centroid clustering instead of 1D cuts so classes don't inherit a fake linear ordering.
+- **Scaled-up data & model regime**: `2.75M` params (`d=192`, 6 blocks, up to 10 classes) trained on variable-size batches (`80–512` rows, `3–45` features) with gradient accumulation and `bfloat16` autocast.
+- **Optional manual attention & LayerNorm**: pass `self_implemented=True` to `NanoTabPFN` to use the hand-written implementations instead of PyTorch's native ops.
+
+## SCM dataset generator
 
 How each synthetic dataset is generated (`dataset_creator.py`):
 - sample a DAG using Growing Network with Redirection (GNR), placing root nodes first so fewer roots end up disconnected
 - assign a compute function to each non-root node, randomly chosen between mini-MLPs (random activation from `identity, tanh, relu, sigmoid, sin`) and random decision trees (some kept noise-free to produce discrete/step-like features)
 - sample root values from Gaussian noise (or discrete buckets for a small fraction of roots) and propagate through the graph, normalizing and adding per-dataset log-uniform noise at each node
 - apply random exponential warping (`exp(±a·x)`) to a subset of feature columns to get skewed distributions and outliers
-- sample features `X` and non-root target nodes `y` from the graph, then discretize `y` into classes using multi-node (2 as of now) centroid clustering instead of 1D cuts, so classes don't have a fake linear ordering between them
+- sample features `X` and non-root target nodes `y` from the graph, then discretize `y` into classes using 2-node centroid clustering
 - number of rows, features and classes are sampled log-uniformly per batch
 
-## Training & results
+## Experiments & training results
 
 Training (`train.py`) reads hyperparameters from `train_config.toml` and uses `AdamWScheduleFree`, gradient clipping, optional gradient accumulation, and automatic `bfloat16` autocast when supported. Each run writes to its own directory under `runs/<timestamp>[_<run-name>]/` containing `config.json`, TensorBoard event logs, and `last.pt` / `best.pt` (selected by live OpenML-CC18 numeric ROC-AUC).
 
@@ -46,14 +52,14 @@ Latest run (~2h45m on a Colab L4, 2.75M params, ~25.8k optimizer steps with `bat
 
 </details>
 
-## Experiments & notes
+### Iteration notes
 
-A short log of the main things I changed from the original nanoTabPFN setup (this is my first project like this, so some choices were trial-and-error and I didn't always run clean before/after ablations):
+A short log of the main changes I tried (this is my first project like this, so some choices were trial-and-error and I didn't always run clean before/after ablations):
 
-- **Centroid class discretization**: chosen from the start instead of 1D cuts so classes don't inherit a fake linear order. No before/after benchmark on this one.
+- **Centroid class discretization**: chosen from the start instead of 1D cuts. No before/after benchmark on this one.
 - **Adding decision trees & shrinking the DAG**: my first MLP+trees run had way too many latent nodes (graph up to `4×` the feature count, fixed `0.1` noise) and training loss got stuck around `1.1`. Shrinking the graph (up to `1.2×` features, shallower depth-2 trees) immediately dropped the loss to `~0.48` and reached `0.9348` live OpenML-8 AUC (`0.9175` on CC18-19 numeric).
-- **Lookup-table `TargetEncoder` (borrowed from TabICL)**: replaced the scalar linear projection + `mean(y_train)` test placeholder with a learned per-class embedding + dedicated test token, plus random class-slot permutation per batch so low class indices don't hog all the gradients. This actually hurt live OpenML (`0.9348 → 0.929` AUC) even though training loss went down. My guess is that with more capacity it started overfitting the toy prior, though I'm not 100% sure. This means either I add some regularization or I make the prior more similar to real data.
-- **Making the prior less smooth/Gaussian**: after seeing the drop above, I added variable per-dataset noise (`[0.05, 0.25]`), some discrete roots and noise-free trees, exponential warping for heavier tails/outliers, and forced target nodes to never be roots. Live OpenML-8 jumped to `0.9404` AUC and LogLoss dropped from `0.467` to `0.428` in the same 1h budget.
+- **Lookup-table `TargetEncoder`**: this actually hurt live OpenML (`0.9348 → 0.929` AUC) even though training loss went down. My guess is that with more capacity it started overfitting the toy prior, though I'm not 100% sure. Either I need more regularization or a prior closer to real data.
+- **Making the prior less smooth**: after seeing the drop above, I added variable per-dataset noise (`[0.05, 0.25]`), some discrete roots and noise-free trees, exponential warping for heavier tails/outliers, and forced target nodes to never be roots. Live OpenML-8 jumped to `0.9404` AUC and LogLoss dropped from `0.467` to `0.428` in the same 1h budget.
 - **Scaling rows (`80–512`) and features (`3–45`)**: had to switch from `batch_size=32` to `8 × 4` gradient accumulation to fit on an colab L4, which made training slower (~2h45m for 0.83M datasets), but pushed live OpenML-8 to `0.9412` AUC (`0.411` LogLoss) and gave the TabArena numbers above. Categorical features are still not modeled in the prior at all (just transformed into integers at eval time).
 
 ## Usage
@@ -74,7 +80,7 @@ tensorboard --logdir runs
 For offline training, download the original nanoTabPFN prior data dump from [Figshare](https://figshare.com/s/63fc1ada93e42e388e63):
 
 ```bash
-curl -L -o 300k_150x5_2.h5 "https://ndownloader.figshare.com/files/58932628?private_link=63fc1ada93e42e388e63"
+curl -L -o 300k_150x5_2.h5 "[https://ndownloader.figshare.com/files/58932628?private_link=63fc1ada93e42e388e63](https://ndownloader.figshare.com/files/58932628?private_link=63fc1ada93e42e388e63)"
 python train.py --dataset-path 300k_150x5_2.h5
 ```
 
