@@ -142,6 +142,11 @@ def discretize_y(y: torch.Tensor, n_classes):
 
     # we return the list of centroids that are closest to the original points
     # to create k classes
+    labels = distances.argmin(dim=1)
+    if labels.unique().numel() < 2:
+        return None
+    return labels
+
 
 def mix_noise(out: torch.Tensor, noise: torch.Tensor, noise_std: float) -> torch.Tensor:
     std, mean = torch.std_mean(out)
