@@ -1,9 +1,12 @@
 import math, random, torch
 
-def log_uniform_int(low, high):
+def log_uniform(low, high):
     if low >= high:
         return low
-    return int(round(math.exp(random.uniform(math.log(low), math.log(high)))))
+    return math.exp(random.uniform(math.log(low), math.log(high)))
+
+def log_uniform_int(low, high):
+    return int(round(log_uniform(low, high)))
 
 def geometric(p):
     # number of trials until first success (1, 2, 3, ...)
