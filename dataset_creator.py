@@ -148,10 +148,13 @@ def discretize_y(y: torch.Tensor, n_classes):
     return labels
 
 
+def normalize(x: torch.Tensor, dim=0) -> torch.Tensor:
+    std, mean = torch.std_mean(x, dim=dim, keepdim=True)
+    return (x - mean) / std.clamp(min=1e-8)
+
+
 def mix_noise(out: torch.Tensor, noise: torch.Tensor, noise_std: float) -> torch.Tensor:
-    std, mean = torch.std_mean(out)
-    out = (out - mean) / std.clamp(min=1e-8)
-    return (out + noise_std * noise) / math.sqrt(1.0 + noise_std ** 2)
+    return (normalize(out) + noise_std * noise) / math.sqrt(1.0 + noise_std ** 2)
 
 # the root of the dag is selected to contain discrete data with a probability
 # of P_DISCRETE_ROOT
@@ -159,9 +162,7 @@ def sample_root(n_rows: int, root_noise_std: float) -> torch.Tensor:
     if random.random() < P_DISCRETE_ROOT:
         # TODO maybe change maximum range of discrete values
         n_vals = log_uniform_int(2, 20)
-        x = torch.randint(0, n_vals, (n_rows,)).float()
-        std, mean = torch.std_mean(x)
-        return (x - mean) / std.clamp(min=1e-8)
+        return normalize(torch.randint(0, n_vals, (n_rows,)).float())
     return torch.randn(n_rows) * root_noise_std
 
 
